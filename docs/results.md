@@ -229,7 +229,7 @@ directly with them: `k_0162_1000` has 67.43 with the new ones (job 15126) and 71
   exponential nature of collisions") shows the progress that DS hides: `k_0151_1000` 1.69 (job 14772), 1.90 (14799), 5.68
   (14998), and with the current harness and stop lines across the lanes 7.07 and 6.94 (job 15068, two evaluations: DS
   6.78 and 7.18, 25.5 and 21.0 %); `k_0161_1000` 8.69 (job 15024); `k_0162_1000` 9.72 (job 15035). With that model a goal
-  radius of 3 to 6 m gave 43 to 46 % (8 to 10 m: 37 to 39 %) and the same NDS, and no cap from 2.6 to 2.95 m/s² changed
+  radius of 3 to 7 m gave 43 to 48 % (8 to 10 m: 37 to 39 %; +8.5 +- 2.4 points) and an NDS of 9.3 to 11.9 (9.2 to 10.2), and no cap from 2.6 to 2.95 m/s² changed
   a score beyond the noise (`eval/README.md`, "The goal radius"). All of it is from before the defaults of 2026-12-12
   (goal radius 5 m, cap 2.6 m/s², stop lines across the lanes; section 11), as far as no other value is given; with them
   `k_0162_1000` has DS 4.88, 44.0 % and NDS 10.05 (job 15125).

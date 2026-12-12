@@ -2096,7 +2096,7 @@ afterward you can queue a third eval of that model."
   - *Job 15068 was preempted again*, at 15:16 after 48 min, by another user's `dev` job of 160 GB: job 15091 stood beside
     it on rtx-06 (864 GB together) and this sweep held 800 GB of rtx-00. It started anew at 16:03, when 15091 had ended;
     the folder `..._142809_15068` has no results either.
-- **The sweeps' Town13 half** (2026-12-12, 22:20, with the radii 4 and 7 m, jobs 15113 and 15112, still running). 60
+- **The sweeps' Town13 half** (2026-12-12; the last, job 15113, ended on 2026-12-13 at 00:13). 60
   route runs each; NDS is the normalized driving score of `results.csv`, its difference to job 15035 with the standard
   error over the 20 routes.
 
@@ -2111,14 +2111,17 @@ afterward you can queue a third eval of that model."
   | cap 6.1 (15032) | 30.1 | 5.97 | 6.97 | -2.8 +- 1.4 | 5 | 0.63 |
   | cap 2.95, 2 m (15091) | 39.8 | 6.22 | 10.01 | +0.3 +- 1.3 | 12 | 0.54 |
   | 3 m (15111) | 43.3 | 5.12 | 9.58 | -0.1 +- 1.9 | 20 | 0.54 |
+  | 4 m (15113) | 47.2 | 5.77 | 11.86 | +2.1 +- 1.0 | 22 | 0.40 |
   | 5 m (15110) | 45.3 | 5.42 | 11.13 | +1.4 +- 1.0 | 17 | 0.46 |
   | 6 m (15114) | 46.0 | 4.15 | 9.30 | -0.4 +- 1.2 | 17 | 0.51 |
-  | 7 m (15112, done at 22:29) | 48.1 | 5.27 | 11.44 | | | |
+  | 7 m (15112) | 48.1 | 5.27 | 11.44 | +1.7 +- 1.2 | 18 | 0.44 |
   | 8 m (15115) | 36.7 | 6.13 | 10.23 | +0.5 +- 0.7 | 15 | 0.47 |
   | 9 m (15116) | 38.6 | 6.24 | 9.21 | -0.5 +- 1.5 | 9 | 0.48 |
 
-  - 3, 5 and 6 m against 8, 9 and 10 m: RC +7.4 +- 3.4, DS -1.0 +- 0.5, NDS +0.3 +- 0.9. Per metre over these six radii:
-    RC -1.23 +- 0.63, DS +0.14 +- 0.09, NDS -0.06 +- 0.20. On longest6 v2 the trend in RC is the other way round (above).
+  - 3 to 7 m against 8 to 10 m: RC +8.5 +- 2.4 (46.0 against 37.5 %), DS -0.8 +- 0.4, NDS +0.9 +- 0.8; against the model's
+    seven jobs at 10 m (the caps' sweep included) RC +9.7 +- 2.8, NDS +1.5 +- 0.6. The split at 7 m was seen in the data;
+    the trend over the eight radii, planned before, is RC -1.30 +- 0.48, DS +0.09 +- 0.07 and NDS -0.15 +- 0.15 per metre.
+    On longest6 v2 the trend in RC is the other way round (above).
   - In job 15100 the CARLA server of route 6 seed 1 hung at 19:56 and the job with it; ended by hand at 21:38, the route
     driven again by the job's own second attempt, all 60 runs complete at 21:44 (`docs/cluster.md` section 9.3).
   - Job 15113 (4 m) froze the same way: route 5 seed 2 at 22:35, found at 23:37 (user: "is that another hung process? Did
