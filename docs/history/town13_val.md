@@ -2061,7 +2061,7 @@ afterward you can queue a third eval of that model."
   - The radius' check job 15102 failed on its own script (`--print-settings` without `--checkpoint`) after its build
     and tests had passed; the remaining checks were run by hand (3 to 9 m taken, 1 m refused, 10 recorded when unset)
     and the jobs released from it (`scontrol update ... Dependency`), which keeps their places.
-  - The setting in the repository (uncommitted): the whole suite passed on 36a7749 with the same patch (job 15118, tree
+  - The setting in the repository (75d45cb): the whole suite passed on 36a7749 with the same patch (job 15118, tree
     `goal_radius_head`, 110 of 110, `eval_python_tests` skipped there and its job-script tests run on this PC).
 - **The sweeps' longest6 v2 half, and Town13 at 2.95 m/s² and at 2 m** (2026-12-12, 16:20).
   - *longest6 v2* (108 route runs each; differences to job 15034, DS 71.3 and RC 92.4 %, over the 36 routes):
@@ -2125,7 +2125,7 @@ afterward you can queue a third eval of that model."
   Town 13."). `k_0162_1000` at brake 7: Town13 job 15125 (22:11, rtx-06), to compare with job 15035, and longest6 v2 job
   15126 (22:14, rtx-06), with job 15034. The tree `goal_radius_head` is the repository's code but for the job script's
   defaults, so the three values were set by hand, which the folders' names show (`_brake7_accel2.6_goalradius5`,
-  longest6's with `_stoplineslane`). The defaults are in `eval_longest6_v2.sh` for both benchmarks (uncommitted;
+  longest6's with `_stoplineslane`). The defaults are in `eval_longest6_v2.sh` for both benchmarks (75d45cb, pulled on the cluster at 22:45;
   `eval/tests/spc`: 344 passed, 3 skipped). With them a folder without those tags is one of 5 m, 2.6 m/s² and lines
   across the lanes; in older ones `run_info.txt` tells (no `goal_radius_m` line: 10 m).
   - *longest6 v2, job 15126* (9 min 45 s): RC 85.8 %, DS 67.43, NDS 55.21 against 92.4 %, 71.26 and 58.07 in job 15034:
