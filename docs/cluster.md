@@ -275,12 +275,19 @@ Once, for one benchmark (2026-11-24): a CPU-only job on another node with free C
   instead of 40 (`sbatch --mem=468G`; a queued job: `scontrol update JobId=<job> MinMemoryNode=479232`). **`dev` jobs
   that fill the nodes cost our own `low` job its place too:** another user's `dev` job of 160 GB then requeued job 15068
   after 48 min (2026-12-12), because our `dev` jobs had filled both nodes that still had memory free.
-- **A CARLA server can hang without dying, and the job does not notice** (job 15100, 2026-12-12): at 100 % of a core it
-  answered nothing from 19:56 on, the evaluator waited 300 s for each actor it then destroyed, and the job would have
-  stood there until its time limit with 59 of 60 route runs done. `run_route` drives a route again only when the
-  server's process ends, so end that one (its `-carla-rpc-port` is the port base + 50 x the worker):
-  `srun --jobid=<job> --overlap --ntasks=1 --mem=0 kill -9 <pid of CarlaUE4-Linux-Shipping>`. Signs: a job far over the
-  others' time, `timing.csv` a line short, "failed to destroy actor" in the route run's `evaluator_attempt1.log`.
+- **A CARLA server can freeze without dying** (jobs 15100 and 15113, 2026-12-12; 2 of some 1,600 Town13 route runs, never
+  on longest6). At 100 % of a core it answers nothing, the evaluator waits 300 s for each actor it then destroys, and the
+  job would stand there until its time limit with 59 of 60 route runs done. Since 2026-12-12 `eval_longest6_v2.sh` ends
+  such a server at the first time-out and drives the route again (`watch_for_frozen_server`). In a job from before: end
+  it by hand (its `-carla-rpc-port` is the port base + 50 x the worker; signs: a job far over the others' time,
+  `timing.csv` a line short, "failed to destroy actor" in the route run's `evaluator_attempt1.log`):
+  `srun --jobid=<job> --overlap --ntasks=1 --mem=0 kill -9 <pid of CarlaUE4-Linux-Shipping>`.
+  The cause is CARLA's: on a large map (Town12, Town13) it puts far actors to sleep, and
+  `FActorRegistry::PutActorToSleep` looks the actor up in a table without a check that it is there. One that a scenario
+  has just destroyed is not, and the shipping build then walks the table's end for ever (both stacks and registers of job
+  15113: `experiments/scratch/carla_hang/`). It cannot be prevented from here without another CARLA or benchmark code.
+  Where a server does the same again: `hang_stack.py <pid>` and `hang_loop.py <pid>` in that folder (perf is not allowed on
+  the nodes, ptrace is).
 - CPUs on the 7-GPU nodes: ask for 68 per rank so that the ranks on NUMA node 0 get about 60.
 - `#SBATCH --exclusive` in an evaluation script cannot be taken back by any option; for a try-out on part of a node
   use `sbatch <options> --wrap="bash scripts/kesai/<script>"`. The wrapped line runs under dash: no `source`.

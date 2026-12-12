@@ -336,8 +336,8 @@ Open, the newest first:
   (`hbr_lead.py`), which the run was for. `docs/history/town13_val.md`, "Cars ahead that brake hard".
 - **The CARLA jobs' new defaults: goal radius 5 m, acceleration cap 2.6 m/s², stop lines across the lanes** (user,
   2026-12-12, section 11; 75d45cb). `k_0162_1000` with them: longest6 v2 85.8 %, DS 67.43 (job 15126; before 92.4 %,
-  71.26); running: Town13 job 15125 (against 15035), the sweeps' radius 4 m (15113), and Town13 told a cap of 6.1 m/s² and
-  α_comfort 0 (15127). Open, the user's: whether longest6 keeps them. Later: a cap by power, a braking jerk that grows
+  71.26), Town13 44.0 %, NDS 10.05 (15125; 37.2 %, 9.72). Running: radius 4 m (15113), a cap of 6.1 with α_comfort 0 (15127).
+  Open, the user's: longest6's values, the server's cap of 100,000 ticks. Later: a cap by power, a braking jerk that grows
   with the limit. `eval/README.md`, "The goal radius"; `eval/cosim/README.md`, "A higher cap makes the car slower".
 
 - **The first frame of every NuRec replay episode has almost no traffic** (user, 2026-12-09). NuRec's scene files mark

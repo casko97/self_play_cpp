@@ -49,6 +49,8 @@
 #   ROUTE_SUBSET               "0 5 17": only these route ids
 #   WORKERS (32; town13_val: 64, so one per route run), NUM_GPUS (the allocation's), STAGGER_S (1 s under -nullrhi,
 #                              5 s with CARLA_VIEW=1), MAX_ATTEMPTS (3); never more workers than route runs.
+#                              FREEZE_POLL_S (15): how often a route run's log is read for a frozen CARLA server
+#                              (watch_for_frozen_server)
 #                              The job computes on no GPU (CARLA runs under -nullrhi, the policy server and the agent
 #                              on the CPU): a GPU only names the NUMA node its workers are pinned to and renders
 #                              CARLA_VIEW=1. NUM_GPUS=0, also what a job without a GPU gets: no worker is pinned
@@ -263,6 +265,7 @@ read -r -a SEED_LIST <<< "$SEEDS"
 ROUTE_SUBSET=${ROUTE_SUBSET:-}
 PORT_BASE=${PORT_BASE:-12000}
 MAX_ATTEMPTS=${MAX_ATTEMPTS:-3}
+FREEZE_POLL_S=${FREEZE_POLL_S:-15}
 WORKERS=${WORKERS:-$DEFAULT_WORKERS}
 LOGGING=${LOGGING:-1}
 CARLA_VIEW=${CARLA_VIEW:-0}
@@ -603,6 +606,21 @@ ensure_worker_server() {  # $1 worker, $2 gpu, $3 port, $4 server_log, $5 label
     return 0
 }
 
+# CARLA 0.9.15 can freeze without dying: on a large map (Town13) its game thread loops for ever in
+# FActorRegistry::PutActorToSleep when it puts an actor to sleep that a scenario has just destroyed (jobs 15100 and
+# 15113, docs/cluster.md section 9.3). The evaluator notices after its client's 300 s and then waits as long again for
+# every actor it destroys. No route run recovers from such a time-out: this ends the server at the first one, which
+# run_route takes for the server's death, and the route is driven again.
+watch_for_frozen_server() {  # $1 evaluator log, $2 server pid, $3 label
+    while sleep "$FREEZE_POLL_S"; do
+        grep -q "time-out of [0-9]*ms while waiting for the simulator" "$1" 2>/dev/null || continue
+        echo "[$3] the CARLA server is frozen (time-out in $1); ending it $(date +%H:%M:%S)"
+        pkill -9 -P "$2" 2>/dev/null
+        kill -9 "$2" 2>/dev/null
+        return 0
+    done
+}
+
 run_route() {  # $1 worker, $2 gpu, $3 route id, $4 attempt, $5 seed: warm CARLA server + one evaluator run, into $OUT/routes/route_<id>_s<seed>
     local w=$1 gpu=$2 route_id=$3 attempt=$4 seed=$5
     local route_dir=$OUT/routes/route_$(printf "%02d" "$route_id")_s$seed
@@ -629,7 +647,10 @@ run_route() {  # $1 worker, $2 gpu, $3 route id, $4 attempt, $5 seed: warm CARLA
         --traffic-manager-seed "$seed" \
         > "$evaluator_log" 2>&1 &
     local evaluator_pid=$!
-    wait -n 2>/dev/null  # the evaluator, or the server when it dies mid-route
+    watch_for_frozen_server "$evaluator_log" "$WORKER_SERVER_PID" "$label" &
+    local watcher_pid=$!
+    wait -n 2>/dev/null  # the evaluator, or the server when it dies mid-route or the watcher has ended it
+    pkill -P "$watcher_pid" 2>/dev/null; kill "$watcher_pid" 2>/dev/null; wait "$watcher_pid" 2>/dev/null
     if kill -0 "$evaluator_pid" 2>/dev/null; then
         echo "[$label] CARLA server died mid-route; stopping the evaluator"
         pkill -9 -P "$evaluator_pid" 2>/dev/null; kill -9 "$evaluator_pid" 2>/dev/null; wait "$evaluator_pid" 2>/dev/null

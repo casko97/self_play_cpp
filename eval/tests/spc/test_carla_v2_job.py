@@ -192,6 +192,13 @@ def carla_v2_job(tmp_path):
         "            f\"zero_stopped={os.environ.get('COSIM_ZERO_PARTNER_STOPPED_TIME', '<unset>')}\\n\")\n"
         f"fail_once = Path({str(records)!r}) / 'fail_once'\n"
         "status = 'Completed'\n"
+        # as the real one when CARLA freezes: the client's time-out in its log, then a long wait per actor it destroys
+        "if os.environ.get('FREEZE_FIRST_ROUTE_1') == '1' and args.routes_subset == '1' and not fail_once.exists():\n"
+        "    import time\n"
+        "    fail_once.write_text('1')\n"
+        "    print('RuntimeError: time-out of 300000ms while waiting for the simulator, make sure the simulator is ready '\n"
+        "          f'and connected to localhost:{args.port}', flush=True)\n"
+        "    time.sleep(300)\n"
         "if os.environ.get('CRASH_FIRST_ROUTE_1') == '1' and args.routes_subset == '1' and not fail_once.exists():\n"
         "    fail_once.write_text('1')\n"
         "    status = 'Failed - Simulation crashed'\n"
@@ -303,6 +310,25 @@ def test_crashed_route_restarts_warm_server_for_retry(carla_v2_job):
     srv_attempt1, srv_attempt2, srv_route0 = [c.split("|")[2] for c in calls]
     assert srv_attempt1 != srv_attempt2
     assert srv_attempt2 == srv_route0  # healthy retry server stayed warm for route 0!
+
+
+def test_a_frozen_carla_server_is_ended_and_the_route_driven_again(carla_v2_job):
+    """A CARLA server that freezes stays alive and answers nothing, and the evaluator, after the client's time-out, waits
+    for it again and again (jobs 15100 and 15113 stood so for an hour and more). The job ends the server at the first
+    time-out in the evaluator's log and drives the route again on a fresh one, which stays for the next route."""
+    res = run_v2(carla_v2_job, WORKERS="1", SEEDS="0", FREEZE_FIRST_ROUTE_1="1", FREEZE_POLL_S="0.2")  # run_v2: 120 s
+    assert res.returncode == 0, res.stdout + res.stderr
+
+    starts = carla_v2_job["server_starts"].read_text().splitlines()
+    assert len(starts) == 2, starts
+    calls = carla_v2_job["evaluator_calls"].read_text().splitlines()
+    assert [c.split("|")[0] for c in calls] == ["1:0", "1:0", "0:0"]
+    frozen, retry, route0 = [c.split("|")[2] for c in calls]
+    assert frozen != retry
+    assert retry == route0
+    assert "[w0 gpu0 route1 s0] the CARLA server is frozen" in res.stdout
+    assert "[w0] route 1 seed 0 attempt 1 failed" in res.stdout
+    assert "2 route records of 2 route runs" in res.stdout
 
 
 def call_fields(call: str) -> dict:

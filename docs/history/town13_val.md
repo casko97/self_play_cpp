@@ -2113,6 +2113,7 @@ afterward you can queue a third eval of that model."
   | 3 m (15111) | 43.3 | 5.12 | 9.58 | -0.1 +- 1.9 | 20 | 0.54 |
   | 5 m (15110) | 45.3 | 5.42 | 11.13 | +1.4 +- 1.0 | 17 | 0.46 |
   | 6 m (15114) | 46.0 | 4.15 | 9.30 | -0.4 +- 1.2 | 17 | 0.51 |
+  | 7 m (15112, done at 22:29) | 48.1 | 5.27 | 11.44 | | | |
   | 8 m (15115) | 36.7 | 6.13 | 10.23 | +0.5 +- 0.7 | 15 | 0.47 |
   | 9 m (15116) | 38.6 | 6.24 | 9.21 | -0.5 +- 1.5 | 9 | 0.48 |
 
@@ -2120,6 +2121,18 @@ afterward you can queue a third eval of that model."
     RC -1.23 +- 0.63, DS +0.14 +- 0.09, NDS -0.06 +- 0.20. On longest6 v2 the trend in RC is the other way round (above).
   - In job 15100 the CARLA server of route 6 seed 1 hung at 19:56 and the job with it; ended by hand at 21:38, the route
     driven again by the job's own second attempt, all 60 runs complete at 21:44 (`docs/cluster.md` section 9.3).
+  - Job 15113 (4 m) froze the same way: route 5 seed 2 at 22:35, found at 23:37 (user: "is that another hung process? Did
+    you figure out why it happened and if it can be prevented or caught?"). While it spun, its game thread was sampled
+    with ptrace: 80 of 80 samples in `FActorRegistry::PutActorToSleep`, the actor id 5017 not in the registry, the lookup's
+    index going between -1 and 0 for ever. Ended at 23:39. The job script ends such a server itself since then
+    (`watch_for_frozen_server`, test `test_a_frozen_carla_server_is_ended_and_the_route_driven_again`).
+  - Found on the way: the policy server's own cap of 100,000 ticks (83 min of game time, `kCosimMaxPolicySteps`, the
+    reference's) ended 4 route runs, which the leaderboard would have let drive on, and the job drove them again: route 15
+    seed 2 at 79.7 % (job 15098; counted 24.9 %) and at 89.5 % (15032; 5.5 %), route 5 seed 2 at 79.7 % (15089; 88.0 %) and
+    at 89.5 % (15111; 100 %). Up to 1.4 points of a job's mean route completion each. Raising it costs 456 MB of a server's
+    memory per 100,000 ticks (the light states, `src/cosim/README.md`).
+  - CARLA also crashes on Town13 (signal 11, one to three route runs of most jobs, often routes 3, 13 and 18); the job
+    starts a new server and drives the route again, as it did before. Cause not known.
 - **The combination, and the new defaults** (user: "Ok so lets queue a run that combines the best config. Use 5m radius,
   limit of 2.6 and the stop sign fix. Also make those the default values.", "Also put the same values on longest6 than on
   Town 13."). `k_0162_1000` at brake 7: Town13 job 15125 (22:11, rtx-06), to compare with job 15035, and longest6 v2 job
@@ -2132,6 +2145,9 @@ afterward you can queue a third eval of that model."
     -6.6 +- 3.1 points, -3.8 +- 3.5 and -2.9 +- 5.1 over the 36 routes. 81 runs completed (90), 15 blocked (11), 7 off the
     route (4), 5 timed out (3); stop signs run 5 (6). The radius alone had given -4.2 +- 3.2 points (job 15103), the cap
     alone -3.1 +- 2.9 (job 15096).
+  - *Town13, job 15125:* RC 44.0 %, DS 4.88, NDS 10.05 against 37.2 %, 5.40 and 9.72 in job 15035: +6.7 +- 5.4 points,
+    -0.5 +- 0.6 and +0.3 +- 1.1 over the 20 routes. 18 runs completed (12), 40 off the route (47). Stop signs run: 9 in 335
+    km, 0.027 per km, against 15 in 284 km, 0.053; vehicle collisions 0.49 per km (0.44).
 - **A cap of 6.1 m/s² with a comfort weight of 0** (user, after the question whether the new policy accelerates less than
   the old one at C_acc 1.5: "Try a run with comfort 0 and the highest value you tested."): Town13 job 15127 (submitted
   22:44), `k_0162_1000`, brake 7, radius 5 m, stop lines across the lanes, from the tree `comfort0`, in which

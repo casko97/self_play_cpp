@@ -231,7 +231,8 @@ directly with them: `k_0162_1000` has 67.43 with the new ones (job 15126) and 71
   6.78 and 7.18, 25.5 and 21.0 %); `k_0161_1000` 8.69 (job 15024); `k_0162_1000` 9.72 (job 15035). With that model a goal
   radius of 3 to 6 m gave 43 to 46 % (8 to 10 m: 37 to 39 %) and the same NDS, and no cap from 2.6 to 2.95 m/s² changed
   a score beyond the noise (`eval/README.md`, "The goal radius"). All of it is from before the defaults of 2026-12-12
-  (goal radius 5 m, cap 2.6 m/s², stop lines across the lanes; section 11), as far as no other value is given.
+  (goal radius 5 m, cap 2.6 m/s², stop lines across the lanes; section 11), as far as no other value is given; with them
+  `k_0162_1000` has DS 4.88, 44.0 % and NDS 10.05 (job 15125).
 - AlpaSim (official score, 400 scenes): the reference's run 86 model (`reference_runs/k_scaled_0086_1000`) 0.7901,
   with the reference's pipeline (the user's job 6823) and with `spc_alpasim`; since 2026-11-29 in every evaluation
   suite (user). Job 10770's run 0.7427 (5.83 km per at-fault incident, a collision in 11.5 % of the scenes) and

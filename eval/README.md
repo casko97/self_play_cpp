@@ -343,11 +343,14 @@ driven (user, 2026-12-12: "more robust to the exponential nature of collisions")
   | 3 m (15111) | 43.3 % | 5.12 | 9.58 |
   | 5 m (15110) | 45.3 % | 5.42 | 11.13 |
   | 6 m (15114) | 46.0 % | 4.15 | 9.30 |
+  | 7 m (15112) | 48.1 % | 5.27 | 11.44 |
   | 8 m (15115) | 36.7 % | 6.13 | 10.23 |
   | 9 m (15116) | 38.6 % | 6.24 | 9.21 |
   | 10 m (15035) | 37.2 % | 5.40 | 9.72 |
 
-  3 to 6 m gave 7.4 +- 3.4 points more route completion than 8 to 10 m and the same normalized score (+0.3 +- 0.9). On
+  3 to 6 m gave 7.4 +- 3.4 points more route completion than 8 to 10 m and the same normalized score (+0.3 +- 0.9). The
+  three defaults of 2026-12-12 together (job 15125): 44.0 %, 4.88 and 10.05, and 0.027 stop signs run per km against 0.053
+  in job 15035. On
   longest6 v2 a smaller radius costs route completion (jobs 15103 to 15109 at 3 to 9 m against 15034 at 10 m): it rises
   by 0.94 +- 0.36 points per metre from 3 to 10 m, and the driving score does not change (-0.1 +- 0.4 per metre); at 5 m
   88.1 % and DS 72.6 against 92.4 % and 71.3. The three defaults of 2026-12-12 together gave 85.8 % and DS 67.4 there (job
