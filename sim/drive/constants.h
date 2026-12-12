@@ -50,6 +50,12 @@
 #define TRAFFIC_CONTROL_STATE_OFF 4
 #define NUM_TRAFFIC_CONTROL_STATES 5
 
+// Co-simulation (not in the reference): the steps that generate_traffic_light_states schedules at most. The other
+// simulator sets every step's light states before they are read (c_set_traffic_light_states), so the schedule serves
+// only the steps before its first sync. The states of later steps are written as the route is driven, and until then
+// take no memory: a CARLA route has room for 400,002 steps of Town13's 1,141 lights, 1.8 GB
+#define COSIM_TRAFFIC_LIGHT_SCHEDULE_STEPS 1024
+
 // Which agents get initialized at reset
 #define INIT_MODE_CREATE_ALL_VALID 0
 #define INIT_MODE_CREATE_CONTROLLABLE_TYPES 1

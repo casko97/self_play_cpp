@@ -205,12 +205,14 @@ other towns' results unchanged:
   the cache, hold.
 
 What a route on Town13 costs a server besides: the simulator keeps the 850 MB table of lane distances and a light
-state per step and light (1,141 lights x 100,003 steps x 4 bytes = 456 MB), and the agent sends every light's state
-each tick (1.85 GB of resident memory per server, measured). A route may take `kCosimMaxPolicySteps` = 100,000
-ticks (5,000 s of game time at 20 Hz), the reference's cap, after which the server answers with an error.
-Leaderboard 2.0 itself ends a route when it has run for 300 s plus the time its progress would take at a tenth of the
-speed limit (`RouteTimeoutBehavior`), so a slow run of a 12 km route can pass the cap; what the 20 routes took is in
-`eval/README.md`.
+state per driven step and light (1,141 lights x 4 bytes: 4.6 KB a tick, 110 MB for a run of 20 min), and the agent
+sends every light's state each tick. A route may take `kCosimMaxPolicySteps` = 400,000 ticks (20,000 s of game time at
+20 Hz), after which the server answers with an error. No route gets there: Leaderboard 2.0 itself ends one when it has
+run for 300 s plus the time its progress would take at a tenth of the speed limit (`RouteTimeoutBehavior`), at most
+16,558 s on the longest of the Town13 and longest6 routes. The reference's cap is 100,000 ticks, 5,000 s; until
+2026-12-13 it was this server's, with the light states of all of them in memory from the start (456 MB), and it ended 4
+of some 1,600 Town13 route runs, which the job then drove again from their start (`docs/history/town13_val.md`, "The
+sweeps' Town13 half").
 
 ## nuPlan
 

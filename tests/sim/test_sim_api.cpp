@@ -699,6 +699,53 @@ TEST_CASE(the_brake_limit_is_drawn_per_agent_observed_and_set_by_a_cosim) {
     CHECK_EQ(sim_map_cache_live_count(), 0);
 }
 
+// A co-simulation sends the light states of every step (c_set_traffic_light_states), so its schedule ends after
+// COSIM_TRAFFIC_LIGHT_SCHEDULE_STEPS = 1,024 steps and the rest takes no memory (constants.h); a training's covers the
+// episode. Past the schedule a co-simulation reads what it was sent, and holds it for the step that follows.
+TEST_CASE(a_cosim_schedules_the_first_light_states_only_and_keeps_those_it_is_sent) {
+    constexpr int kSchedule = 1024, kOff = 4, kRed = 1, kGreen = 3;
+    SimEnvConfig config = small_config(1);
+    config.min_agents_per_env = 1;
+    config.num_maps = 1;
+    config.scenario_length = 3000;
+    config.termination_mode = false;
+    config.obs_traffic_light_yellow_remaining = false;  // the states alone, without the yellow time left
+    const std::vector<std::string> maps = {reference_map("opendrive__Town01.bin")};
+    const SimCosimSettings carla{.partner_slots = 4, .eval_semantics = 1, .conditioning_accel_scale = 1.0,
+                                 .brake_limit_mps2 = 0.0};
+    std::string error;
+    Buffers training_buffers(config), alone_buffers(config), sent_buffers(config);
+    SimVecEnv *training = create_vec_env(config, maps, 3, training_buffers, &error);
+    SimVecEnv *alone = create_cosim_vec_env(config, maps, 3, carla, alone_buffers, &error);
+    SimVecEnv *sent = create_cosim_vec_env(config, maps, 3, carla, sent_buffers, &error);
+    REQUIRE(training != nullptr && alone != nullptr && sent != nullptr);
+    for (SimVecEnv *vec : {training, alone, sent}) sim_vec_env_reset(vec, nullptr);
+    const int elements = sim_cosim_traffic_element_count(sent);
+    const auto controls = [elements](const SimVecEnv *vec) {
+        std::vector<SimTestTrafficControl> all(static_cast<size_t>(elements));
+        CHECK_EQ(sim_test_traffic_controls(vec, 0, all.data(), elements), elements);
+        std::erase_if(all, [](const SimTestTrafficControl &c) { return c.type != 1; });  // the traffic lights
+        return all;
+    };
+    REQUIRE(!controls(sent).empty());
+    char message[SIM_ERROR_CAPACITY] = {};
+    for (int step = 0; step < kSchedule + 80; ++step) {
+        for (const SimTestTrafficControl &light : controls(training)) CHECK(light.state >= kRed && light.state <= kOff);
+        for (const SimTestTrafficControl &light : controls(alone)) CHECK_EQ(light.state > 0, step < kSchedule);
+        const int state = step / 7 % 2 == 0 ? kRed : kGreen;
+        const std::vector<int> states(static_cast<size_t>(elements), state);
+        REQUIRE(sim_cosim_set_traffic_light_states(sent, states.data(), nullptr, message, sizeof message) == 0);
+        for (const SimTestTrafficControl &light : controls(sent)) CHECK_EQ(light.state, state);
+        for (SimVecEnv *vec : {training, alone, sent}) sim_vec_env_step(vec);
+        for (const SimTestTrafficControl &light : controls(sent)) {
+            CHECK_EQ(light.previous_state, state);
+            CHECK_EQ(light.state, state);  // held until the next sync
+        }
+    }
+    for (SimVecEnv *vec : {training, alone, sent}) sim_vec_env_destroy(vec);
+    CHECK_EQ(sim_map_cache_live_count(), 0);
+}
+
 // The constants the co-sims read through the binding (env_binding.h module constants): constants.h's floats as
 // doubles.
 TEST_CASE(the_cosim_constants_are_the_bindings) {

@@ -20,9 +20,13 @@
 
 namespace spc {
 
-// shadow_ego.py: the episode cap (about 1.4 h at the 0.05 s CARLA tick; it sizes the light state buffers) and
-// arch.py's margin so that the shadow env never reaches its own truncation while CARLA runs on.
-inline constexpr int kCosimMaxPolicySteps = 100000;
+// shadow_ego.py: the episode cap and arch.py's margin so that the shadow env never reaches its own truncation while
+// CARLA runs on. The reference's cap, 100,000 steps (83 min at the 0.05 s CARLA tick), ended 4 Town13 route runs that
+// the leaderboard let drive on (2026-12-12; user, 2026-12-13: "should not cut any route"). Leaderboard 2.0 ends a route itself,
+// after 300 s plus the time its driven length takes at a tenth of the speed limit (RouteTimeoutBehavior): for the longest
+// of the Town13 and longest6 routes, 13,548 m, and 30 km/h all the way, the limit CARLA gives a car before the first
+// sign, 16,558 s. This cap is 20,000 s, so no route reaches it. It costs no memory (COSIM_TRAFFIC_LIGHT_SCHEDULE_STEPS).
+inline constexpr int kCosimMaxPolicySteps = 400000;
 inline constexpr int kCosimScenarioLengthMarginSteps = 2;
 
 // arch.py COSIM_EVAL_OVERRIDES, which every co-simulation applies: the ego is shown its own box this much longer and

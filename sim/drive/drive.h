@@ -2504,6 +2504,10 @@ static void generate_traffic_light_states(Drive *env) {
         if (tc->type != TRAFFIC_CONTROL_TYPE_TRAFFIC_LIGHT || tc->states == NULL || tc->state_size <= 0) {
             continue;
         }
+        int schedule_steps = tc->state_size;
+        if (env->cosim_partner_slots > 0 && schedule_steps > COSIM_TRAFFIC_LIGHT_SCHEDULE_STEPS) {
+            schedule_steps = COSIM_TRAFFIC_LIGHT_SCHEDULE_STEPS;
+        }
         TrafficLightCycle cycle = {0};
         bool removed = disable_all;
         if (!disable_all) {
@@ -2513,11 +2517,11 @@ static void generate_traffic_light_states(Drive *env) {
         }
         bool always_green = training_mode && !removed && rng_uniform_f32(&env->rng_state) < TL_ALWAYS_GREEN_PROB;
         if (!removed && !always_green) {
-            fill_traffic_light_states(tc, &cycle, tc->state_size);
+            fill_traffic_light_states(tc, &cycle, schedule_steps);
             continue;
         }
         int constant_state = removed ? TRAFFIC_CONTROL_STATE_OFF : TRAFFIC_CONTROL_STATE_GREEN;
-        for (int t = 0; t < tc->state_size; t++) {
+        for (int t = 0; t < schedule_steps; t++) {
             tc->states[t] = constant_state;
         }
     }
@@ -3648,7 +3652,8 @@ int init(Drive *env) {
                     traffic->states = NULL;
                 }
                 if (traffic->states == NULL) {
-                    traffic->states = (int *) malloc(steps * sizeof(int));
+                    // zeros (UNKNOWN), and no memory before a step is written: a co-simulation does not schedule them all
+                    traffic->states = (int *) calloc((size_t) steps, sizeof(int));
                     if (traffic->states == NULL) {
                         fprintf(
                             stderr,

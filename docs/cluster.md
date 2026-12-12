@@ -190,6 +190,11 @@ approval of exactly this:
   a comfort weight of 0 instead of 0.05, goal radius 5 m and stop lines across the lanes, all seeds, from the scratch tree
   `comfort0` (`goal_radius_head` with `experiments/scratch/comfort0/comfort0.patch`), CPU only, `dev`, 468 GB, no wandb
   report: job 15127. Used up by it;
+- (user, 2026-12-13, to the policy server's step cap that had ended 4 Town13 route runs: "should not cut any route") a
+  check of the fix on `rtx-06` with one GPU, 64 CPUs and 120 GB: the scratch tree `no_route_cut` (the clone's `2003dbb`
+  with `experiments/scratch/no_route_cut/no_route_cut.patch`), its build, the whole suite, and Town13's route 8 driven
+  with the old and the new server into the model copy `town13_tryout/k_0161_1000`: jobs 15131 (did not compile: a test
+  of its own) and 15132. Used up by them;
 - requests to the wandb server that create or update this trainer's runs in the projects `self_play_cpp` and
   `self_play_cpp_scratch` of the team `bern_jaeger-ke-sai`. No model upload, no deletion, no other project.
 

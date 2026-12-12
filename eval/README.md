@@ -487,8 +487,9 @@ driven (user, 2026-12-12: "more robust to the exponential nature of collisions")
   compact page and the page of every slot are the same picture in Firefox, and the file's other chunks the same
   bytes; a page of job 14960 (route 2 seed 2, 10,500 ticks, 244 MB inflated) opens in Firefox with its panel. The
   job scripts set
-  `COSIM_OBS_HTML_MAX_STEPS=100000`, the server's limit of a route's ticks, so no route gets a second page. The
-  parts stay as a setting: with a smaller `COSIM_OBS_HTML_MAX_STEPS` the server writes a file every that many ticks
+  `COSIM_OBS_HTML_MAX_STEPS=100000`: a route of up to 83 min is one page, and one that takes longer (4 of some 1,600;
+  until 2026-12-13 the server ended them there) gets a second, since a page of more ticks passes 2 GB in the browser.
+  The parts stay as a setting: with a smaller `COSIM_OBS_HTML_MAX_STEPS` the server writes a file every that many ticks
   and starts the next (`COSIM_OBS_HTML_MAX_PARTS`: 0 in the job scripts, no limit; the server's own default 1 is
   the reference's cut): `<stem>.replay.zlib`, then `<stem>.replay.part2.zlib` and so on, and `spc_cosim_pages`
   renders a page for each (the others with `_part<k>`), places the infractions on the whole route, links the other

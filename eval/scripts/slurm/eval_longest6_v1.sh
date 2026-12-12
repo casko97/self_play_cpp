@@ -264,7 +264,7 @@ OMP_THREADS=${OMP_NUM_THREADS:-$([ "$WORKERS" -ge 16 ] && echo 2 || echo 4)}
 export OMP_NUM_THREADS=$OMP_THREADS MKL_NUM_THREADS=$OMP_THREADS OPENBLAS_NUM_THREADS=$OMP_THREADS NUMEXPR_NUM_THREADS=$OMP_THREADS
 export COSIM_DEVICE=${COSIM_DEVICE:-cpu}
 # not in the reference, which keeps every agent slot and traffic control of a route's first MAX_STEPS ticks: the whole
-# route as one page (100000 is the server's kCosimMaxPolicySteps, so no route reaches a second part), of a tick the
+# route as one page (up to 100000 ticks, 83 min, about 2 GB in the browser; a longer route gets a second page), of a tick the
 # ego and its 50 nearest partners (with the parked cars sent a Town13 tick has up to all 149)
 export COSIM_OBS_HTML_COMPACT=${COSIM_OBS_HTML_COMPACT:-50}
 export COSIM_OBS_HTML_MAX_STEPS=${COSIM_OBS_HTML_MAX_STEPS:-100000}

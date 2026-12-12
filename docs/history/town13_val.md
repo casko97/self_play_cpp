@@ -2129,8 +2129,9 @@ afterward you can queue a third eval of that model."
   - Found on the way: the policy server's own cap of 100,000 ticks (83 min of game time, `kCosimMaxPolicySteps`, the
     reference's) ended 4 route runs, which the leaderboard would have let drive on, and the job drove them again: route 15
     seed 2 at 79.7 % (job 15098; counted 24.9 %) and at 89.5 % (15032; 5.5 %), route 5 seed 2 at 79.7 % (15089; 88.0 %) and
-    at 89.5 % (15111; 100 %). Up to 1.4 points of a job's mean route completion each. Raising it costs 456 MB of a server's
-    memory per 100,000 ticks (the light states, `src/cosim/README.md`).
+    at 89.5 % (15111; 100 %). Up to 1.4 points of a job's mean route completion each. The user (2026-12-13): "should not cut
+    any route". The cap is 400,000 ticks now, beyond the leaderboard's own time-out on every route (at most 16,558 s, or
+    331,154 ticks), and the light states no longer lie in memory for all of them from the start (`src/cosim/README.md`).
   - CARLA also crashes on Town13 (signal 11, one to three route runs of most jobs, often routes 3, 13 and 18); the job
     starts a new server and drives the route again, as it did before. Cause not known.
 - **The combination, and the new defaults** (user: "Ok so lets queue a run that combines the best config. Use 5m radius,

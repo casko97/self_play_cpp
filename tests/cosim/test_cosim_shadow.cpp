@@ -1127,6 +1127,16 @@ TEST_CASE(an_acceleration_cap_reaches_the_shadow_env_as_c_acc_only_within_the_tr
                               "2.5 m/s^2)") != std::string::npos);
 }
 
+// Leaderboard 2.0 ends a route after 300 s plus its driven length at a tenth of the speed limit (RouteTimeoutBehavior).
+// The server's own cap lies beyond that for the longest route of the benchmarks (Town13 validation, 13,548 m) at 30 km/h,
+// so it ends no route (user, 2026-12-13: "should not cut any route").
+TEST_CASE(no_route_reaches_the_servers_step_cap_before_the_leaderboards_time_out) {
+    constexpr double kTickS = 0.05, kLongestRouteM = 13548.0, kSlowestLimitMps = 30.0 / 3.6;
+    const double leaderboard_s = 300.0 + kLongestRouteM / (0.1 * kSlowestLimitMps);
+    CHECK(leaderboard_s > 16500.0);
+    CHECK(spc::kCosimMaxPolicySteps * kTickS > 1.2 * leaderboard_s);
+}
+
 TEST_CASE(a_goal_radius_reaches_the_shadow_env_only_within_the_trained_range) {
     // COSIM_GOAL_RADIUS_M (ours): env.goal_radius, which the simulator reaches goals by and shows the policy; the
     // clean-eval profile's 10 m when unset; every run draws it from [2, 12] m
