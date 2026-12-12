@@ -194,7 +194,8 @@ approval of exactly this:
   check of the fix on `rtx-06` with one GPU, 64 CPUs and 120 GB: the scratch tree `no_route_cut` (the clone's `2003dbb`
   with `experiments/scratch/no_route_cut/no_route_cut.patch`), its build, the whole suite, and Town13's route 8 driven
   with the old and the new server into the model copy `town13_tryout/k_0161_1000`: jobs 15131 (did not compile: a test
-  of its own) and 15132. Used up by them;
+  of its own), 15132 (a test's settings were wrong, the drives did not start) and 15133, which repeated those two parts.
+  Used up by them;
 - requests to the wandb server that create or update this trainer's runs in the projects `self_play_cpp` and
   `self_play_cpp_scratch` of the team `bern_jaeger-ke-sai`. No model upload, no deletion, no other project.
 

@@ -2135,6 +2135,10 @@ afterward you can queue a third eval of that model."
     at 89.5 % (15111; 100 %). Up to 1.4 points of a job's mean route completion each. The user (2026-12-13): "should not cut
     any route". The cap is 400,000 ticks now, beyond the leaderboard's own time-out on every route (at most 16,558 s, or
     331,154 ticks), and the light states no longer lie in memory for all of them from the start (`src/cosim/README.md`).
+    Checked in the tree `no_route_cut`: in job 15132 109 of 110 tests passed, the failure being the settings of the new
+    test itself (scripted pedestrians beside partner slots, which the simulator refuses); with them corrected all 86 CPU
+    tests pass (15133), and the old and the new server drive route 8 seed 0 to the same score with the same memory (at
+    most 2.03 and 2.11 GB).
   - CARLA also crashes on Town13 (signal 11, one to three route runs of most jobs, often routes 3, 13 and 18); the job
     starts a new server and drives the route again, as it did before. Cause not known.
 - **The combination, and the new defaults** (user: "Ok so lets queue a run that combines the best config. Use 5m radius,
@@ -2159,6 +2163,10 @@ afterward you can queue a third eval of that model."
   term is what holds the policy back above a told 2.8 m/s², it should now use the cap. The measure is the launches
   (`launches_by_limit.py`): 6.00 s at 6.1 with 0.05 (job 15032), 4.25 s at 2.6 (15100). The scores compare with job
   15125. The weight covers cornering, braking and jerk too, so the whole drive may get rougher.
+  *Result* (ended 2026-12-13 at 00:36, 60 of 60 runs): the weight is a small part of it. Launches take 5.30 s at 6.1
+  with 0, 6.00 s at 6.1 with 0.05 and 4.00 s at 2.6 (job 15125); more than 2.0 m/s² is asked for in 2.8 %, 2.1 % and
+  26.7 % of the ticks. RC 44.2 %, DS 5.70, NDS 11.62 against 44.0 %, 4.88 and 10.05 in job 15125: +0.3 +- 7.4 points,
+  +0.8 +- 0.6 and +1.6 +- 1.5. Vehicle collisions 0.47 per km (0.49). No reason to change the defaults.
 
 ## Stop signs (2026-12-11)
 
@@ -2287,3 +2295,53 @@ files in `job14998/`, the dump in `stop_signs_*_15028.json`).
     the moved line has a part in it.
   - Scripts, added to `experiments/scratch/town13_stop_signs/scripts/` on `jaeger-home` and run on the cluster:
     `stop_same_signs.py`, `stop_where.py`, `split_signs.py`, `five_signs.py`.
+
+## Blocked turns: a vehicle standing in the route's way makes the ego leave the route (2026-12-13)
+
+User: "Out of the remaining route completion problems it seems the main one is where the model does take another turn
+after seeing that the correct route is blocked by a vehicle(s) standing there waiting for him. The policy doesn't seem to
+have learned that vehicles standing on the road might move out of the way when it approaches. I am thinking of ways to
+solve this problem. First give me some suggestions how you think we could change the training to get the correct model
+behavior?" Scripts and data: `experiments/scratch/blocked_turns/` on `jaeger-home`; nothing is changed or decided.
+
+- **What it costs** (`encounters.py`, `cost.py` on the world logs). Of the 60 runs of job 15125 (the defaults) 22 leave the
+  route with a vehicle standing on it 4 to 45 m ahead; they hold 55 % of the route that is not driven (RC 16.0 % on
+  average). 11 back up 30 m along the route (27 %; a vehicle stands ahead in 9 of them), 7 leave it with nothing standing
+  on it, 2 are blocked or time out, 18 complete. The 16 Town13 jobs of `k_0162_1000` together (960 runs): 377 such runs, 54 %.
+  If those runs drove on and failed as often per km as by everything else, RC would be about 67 instead of 44 %: a rough
+  estimate.
+- **Where:** 255 of the 377 at BlockedIntersection, whose car stands 5 m behind the junction and is removed 10 s after the
+  ego has come within 13 m (`blocked_intersection.py`). Of 1,273 such cars met, 993 were passed (78 %), after a wait of 7.8 s in
+  the median; at the other 280 the run ended (the 255, 23 that backed up, 2 others). Six places hold 267 of the 280: routes 0
+  and 10 at metre 851 (94 of 96 fail), 1 and 11 at 1,767 (45 of 45), 9 and 19 at 1,668 (52 of 53), 2 and 12 at 2,955 (30 of
+  45) and at 569 (34 of 95), 4 and 14 at 899 (12 of 93).
+- **The lane decides with it** (`split.py`, `turns.py`): right turns are taken
+
+  | The ego comes in | street free | a vehicle stands in it |
+  |---|---|---|
+  | the route's lane | 97.0 % of 878 | 93.0 % of 797 |
+  | the lane to its left | 9 of 9, one place | 39.9 % of 378 |
+
+  In the failures the ego slows to 3.5 to 5 m/s at the turn and within about a second goes straight on at full throttle
+  (`timeline.py`). In the median it has not stood at all and comes to 14.8 m of the car, which has stood 10.8 s by then; in
+  192 of the 280 it never comes within the 13 m that make the car leave. The told goal radius does not change the lane it
+  comes in (28 % from the left at 2 to 3 m and at 4 to 7 m, 30 % at 8 to 10 m).
+- **What training teaches about a standing vehicle** (job 15134, `standing_stats.cpp`: `k_0162_1000`'s settings and
+  policy with sampled actions, 28,800 agents on the 128 maps for one episode of 360 s; CPU, 7 min). An agent that crashes,
+  leaves the road or runs a red light or a stop sign is frozen where it is to the episode's end (`*_behavior: stop`). 9.7 %
+  of the vehicles present are such wrecks, more than half of all that stand (17.1 %). A red light lasts at most 10 s.
+
+  | has stood for | is a wreck | moves again within 10 s |
+  |---|---|---|
+  | 5 s | 15 % | 81 % |
+  | 10 s | 53 % | 42 % |
+  | 15 s | 83 % | 13 % |
+  | 20 s | 93 % | 4 % |
+  | 30 s | 98 % | 1 % |
+
+  Of the vehicles that a driving agent has ahead of it in its own direction, with no light, stop sign or queue to explain
+  them and 5 s or more of standing, 97 % are wrecks; it drives around 84 % of them, without stopping. At 5 to 15 s of
+  standing, what BlockedIntersection shows, 63 % are wrecks.
+- **Nothing in training speaks for the route:** goals are one to three points on a random lane walk from a random place
+  (`goal_source: map`), shown with each lane's distance to them, and any way to them pays the same. The price of a detour is
+  its time: at gamma 0.999 per 0.3 s, 10 s cost 3 % of what is to come and 60 s cost 18 %.

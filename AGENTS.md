@@ -305,11 +305,12 @@ Running:
 
 Open, the newest first:
 
-- **Town13's stop signs: `COSIM_STOP_SIGN_LANE_LINES`, on by default** (user, 2026-12-11: "Fix it."). CARLA turns
-  their trigger volumes with the road, so lines were 0.02 to 3.41 m; at 0.15 and 0.21 m the ego ran 8 of 8 (job 14998).
-  Committed as 110f846. With it 0.062 signs run per km (job 15068, 22 in two evaluations) against 0.120; 13 of the 22 at
-  two signs that book every normal stop. Open: in 5 the ego rolls through at 0.4 to 0.7 m/s.
-  `docs/history/town13_val.md`, "Stop signs".
+- **A vehicle standing in the route's way makes the ego leave the route** (user, 2026-12-13): 22 of job 15125's 60 Town13
+  runs, 55 % of the route not driven. In training 93 % of the vehicles that have stood 20 s are wrecks, which never move.
+  Changes to the training are under discussion with the user. `docs/history/town13_val.md`, "Blocked turns".
+- **Town13's stop signs: `COSIM_STOP_SIGN_LANE_LINES`, on by default** (user, 2026-12-11: "Fix it."; 110f846). With it
+  0.062 signs run per km (job 15068) against 0.120; 13 of the 22 at two signs that book every normal stop. Open: in 5 the
+  ego rolls through at 0.4 to 0.7 m/s. `docs/history/town13_val.md`, "Stop signs".
 - **CARLA shows bicycles unpadded (`COSIM_TWO_WHEELER_SIZE_PAD_M`, the server's default 0, uncommitted); the ego still
   waits behind standing ones** (user, 2026-12-11; Town13 job 15018, seed 0). It passed a riding pair at once where
   padded it followed 35 s, but 0.16 to 0.88 m from the true box (padded 1.3 to 2.2 m); behind a standing pair it
@@ -336,9 +337,9 @@ Open, the newest first:
   (`hbr_lead.py`), which the run was for. `docs/history/town13_val.md`, "Cars ahead that brake hard".
 - **The CARLA jobs' new defaults: goal radius 5 m, acceleration cap 2.6 m/s², stop lines across the lanes** (user,
   2026-12-12, section 11; 75d45cb). `k_0162_1000` with them: longest6 v2 85.8 %, DS 67.43 (job 15126; before 92.4 %,
-  71.26), Town13 44.0 %, NDS 10.05 (15125; 37.2 %, 9.72). Running: a cap of 6.1 with α_comfort 0 (15127).
-  Open, the user's: whether longest6 keeps them. Later: a cap by power, a braking jerk that grows
-  with the limit. `eval/README.md`, "The goal radius"; `eval/cosim/README.md`, "A higher cap makes the car slower".
+  71.26), Town13 44.0 %, NDS 10.05 (15125; 37.2 %, 9.72). Open, the user's: whether longest6 keeps them. Later: a cap
+  by power, a braking jerk that grows with the limit. `eval/README.md`, "The goal radius"; `eval/cosim/README.md`, "A
+  higher cap makes the car slower".
 
 - **The first frame of every NuRec replay episode has almost no traffic** (user, 2026-12-09). NuRec's scene files mark
   nearly every agent but the ego invalid in log frame 0: py123d's NuRec parser starts its frame grid before the recording

@@ -710,6 +710,8 @@ TEST_CASE(a_cosim_schedules_the_first_light_states_only_and_keeps_those_it_is_se
     config.scenario_length = 3000;
     config.termination_mode = false;
     config.obs_traffic_light_yellow_remaining = false;  // the states alone, without the yellow time left
+    config.scripted_pedestrian_ratio = 0.0;             // refused beside partner slots
+    config.stagger_first_episode = false;               // no episode ends, and so schedules anew, within the steps below
     const std::vector<std::string> maps = {reference_map("opendrive__Town01.bin")};
     const SimCosimSettings carla{.partner_slots = 4, .eval_semantics = 1, .conditioning_accel_scale = 1.0,
                                  .brake_limit_mps2 = 0.0};
@@ -718,6 +720,7 @@ TEST_CASE(a_cosim_schedules_the_first_light_states_only_and_keeps_those_it_is_se
     SimVecEnv *training = create_vec_env(config, maps, 3, training_buffers, &error);
     SimVecEnv *alone = create_cosim_vec_env(config, maps, 3, carla, alone_buffers, &error);
     SimVecEnv *sent = create_cosim_vec_env(config, maps, 3, carla, sent_buffers, &error);
+    CHECK_EQ(error, std::string());
     REQUIRE(training != nullptr && alone != nullptr && sent != nullptr);
     for (SimVecEnv *vec : {training, alone, sent}) sim_vec_env_reset(vec, nullptr);
     const int elements = sim_cosim_traffic_element_count(sent);

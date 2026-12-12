@@ -316,8 +316,8 @@ the gear every tick, while acceleration and steering angle stay the jerk integra
   -3.4 to +2.6 DS against 2.5 at 2.6 to 2.95, with standard errors of 1.7 to 2.6. Nor does one on Town13 (jobs 15100,
   15098, 15101, 15099 and 15089 at 2.6 to 2.95): route completion 32.7 to 42.4 % and a normalized driving score of 8.5 to
   10.9, against 37.2 % and 9.7 at 2.5. The jobs' default is 2.6 since then (user; `eval/README.md`, "The goal radius").
-  On trial since 2026-12-12: a cap of 6.1 with an α_comfort of 0 shown (job 15127; 0.05 in every evaluation so far,
-  training draws U(0, 0.1)).
+  The comfort weight is only a small part of the cause: told 6.1 with an α_comfort of 0 (job 15127; 0.05 in every other
+  evaluation, training draws U(0, 0.1)) a Town13 launch takes 5.30 s, 6.00 s with 0.05 and 4.00 s at a cap of 2.6.
 - **The C_acc range that would cover the ego** (worked out 2026-12-11; `k_0162_1000` trains C_acc up to 3.0 with
   `env.accel_scale_random_max`, `sim/README.md` "The range of the acceleration limit"). Its full throttle by speed band (above) in units of 2.5 m/s²: 1.56 at 0 to 5 m/s, 2.44 at 5 to
   10, 2.40 at 10 to 15, 1.68 at 15 to 20, 1.36 at 20 to 25, 1.08 at 25 to 30, 0.92 at 30 to 35, 0.88 at 35 to 40;
