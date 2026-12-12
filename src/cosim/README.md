@@ -67,7 +67,7 @@ port's commit; the Town13 validation job sets 1: the reverse gear, `eval/cosim/R
 (0; not the reference's; the Town13 validation job sets 1: the ego is told CARLA's yaw while it stands or backs up and
 the travel heading's slip only forwards, faded in up to 0.5 m/s, because backwards the slip turns the heading against
 the steer; `CosimSettings::slip_forward_only`, `eval/cosim/README.md` "The reverse gear"), `COSIM_STOP_SIGN_LANE_LINES`
-(0; not the reference's; the Town13 validation job sets 1: a stop sign's line spans its driving lane, whose width the
+(0; not the reference's; the longest6 v2 and the Town13 job set 1: a stop sign's line spans its driving lane, whose width the
 agent sends, and lies 0.295 m past the trigger centre on Town13, so that a standstill the shadow env counts is one
 Leaderboard 2.0 counts; 0: the reference's line as wide as the trigger volume CARLA reports, which CARLA 0.9.15 turns
 with the road's direction, 0.02 to 3.41 m on Town13; `cosim_bridge.hpp` `carla_stop_sign_lane_lines`,
@@ -75,11 +75,16 @@ with the road's direction, 0.02 to 3.41 m on Town13; `cosim_bridge.hpp` `carla_s
 (not the reference's; unset or empty: its 5 m/s^2; the ego's strongest braking that the policy is told and the shadow
 env allows, `SimCosimSettings.brake_limit_mps2`, only for a run trained with `env.brake_limit_random_max_mps2` and
 within [5, that value], else the server refuses to start, `sim/README.md` "The braking limit per agent"),
-`COSIM_ACCEL_LIMIT_MPS2` (not the reference's; unset or empty: its C_acc 1, 2.5 m/s^2; the ego's positive acceleration
+`COSIM_ACCEL_LIMIT_MPS2` (not the reference's; unset or empty: its C_acc 1, 2.5 m/s^2; the longest6 v2 and the Town13
+job set 2.6; the ego's positive acceleration
 cap that the shadow env allows and the policy is told, as `SimCosimSettings.conditioning_accel_scale` = the value / 2.5,
 the conditioning coefficient every run draws from [0.666, 1.5], or up to `env.accel_scale_random_max`, and is shown;
 within the run's trained range, [1.665, 3.75] or up to 2.5 × that key, else the server
 refuses to start; `eval/cosim/README.md`, "What CARLA 0.9.15's vehicles accelerate at full throttle"),
+`COSIM_GOAL_RADIUS_M` (not the reference's as a setting; unset or empty: its clean-eval profile's 10 m; the longest6 v2
+and the Town13 job set 5; the distance at
+which the ego's goal counts as reached, `env.goal_radius`, which the policy is told as its goal-radius coefficient;
+within the [2, 12] m every run draws it from, else the server refuses to start; `eval/README.md`),
 `COSIM_PERCEIVED_SIZE_MARGIN_M` and `COSIM_STANDSTILL_JERK_DEADBAND_MPS3` (not the reference's as settings; unset or
 empty: its `COSIM_EVAL_OVERRIDES`, 0.2 m and 1.5 m/s^3, `kCosimPerceivedSizeMarginM` and
 `kCosimStandstillJerkDeadbandMps3` in `cosim_env.hpp`, which nuPlan and AlpaSim keep: the metres added on each side to

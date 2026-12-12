@@ -144,7 +144,10 @@ Self-play: 80,000 scenarios of 50 agents on the 8 CARLA towns in every row below
 8.3). Its infractions are collisions and leaving the road: the benchmark, as the reference's, checks neither red
 lights nor stop signs. nuPlan: Val14, 1,118 scenarios, closed-loop score.
 longest6: 36 routes with 3 traffic seeds, driving score (DS). Reference columns: the user's evaluations of run 0085's
-seeds, and seed 1000's checkpoint through this repository's pipeline for CARLA.
+seeds, and seed 1000's checkpoint through this repository's pipeline for CARLA. The longest6 v2 scores of this table
+were driven with the reference's goal radius (10 m), acceleration cap (2.5 m/s²) and stop lines; since 2026-12-12 the
+job's defaults are 5 m, 2.6 m/s² and lines across the lanes (user, section 11), so a later score does not compare
+directly with them: `k_0162_1000` has 67.43 with the new ones (job 15126) and 71.26 with the old.
 
 | Run | nuPlan reactive | nuPlan non-reactive | longest6 v2 DS | longest6 v1 DS | Self-play infractions (km per infraction) | Self-play lane-centre rate | AlpaSim score |
 |---|---|---|---|---|---|---|---|
@@ -198,6 +201,8 @@ seeds, and seed 1000's checkpoint through this repository's pipeline for CARLA.
 | at 0.1 (`k_0156_1000`, 300 B) | 0.9031 | 0.9056 | 55.63 | | 88 (47,593) | 0.790 | 0.9087 |
 | at 0.15 (`k_0160_1000`, 300 B) | 0.9012 | 0.9009 | 45.75 | | 175 (21,606) | 0.843 | 0.9171 |
 | at 0.3 (`k_0157_1000`, 300 B; does not learn self-play) | 0.8411 | 0.8528 | 32.14 | | 3,997 (602) | 0.844 | 0.8846 |
+| `k_0151_1000` with the braking limit drawn from 5 to 11 m/s² per agent (`k_0161_1000`, 300 B; CARLA told 7) | 0.9297 | 0.9269 | 70.84 | | 84 (52,098) | 0.835 | 0.9516 (corrected steering) |
+| `k_0161_1000` with C_acc drawn up to 3.0 (`k_0162_1000`, 300 B; CARLA told 7; told 6.1 m/s² of acceleration too, longest6 v2 is 69.04, the number on wandb) | 0.9300 | 0.9180 | 71.26 | | 60 (71,492) | 0.822 | **0.9629** (corrected steering) |
 | `k_0132_1000` with the comfort bounds at 4.05 m/s² (`k_0147_1000`, 100 B) | 0.9261 | 0.9211 | 57.15 | | 145 (31,456) | 0.820 | 0.9316 (corrected steering; `k_0132_1000` 0.9248) |
 
 - The runs down to the shared backbone were evaluated with the reference's Python pipeline; the two `spc_eval` numbers
@@ -212,8 +217,21 @@ seeds, and seed 1000's checkpoint through this repository's pipeline for CARLA.
   15024). 8 of the 60 runs completed their route (none in job 14998), none ended blocked (8), the average speed
   14.7 km/h (11.2). The driving score stays because the runs go three times as far: infraction penalty 0.51 (0.80),
   vehicle collisions 0.66 per km (0.25), most on routes 5, 15, 6 and 7 (6 to 10 per run). The 8 routes that start
-  from a parking lane complete 11 % (5 to 19), the other 12 49 % (18 to 68). Model, harness and the told limit all
-  differ from job 14998; job 15025 (no told limit) separates the last.
+  from a parking lane complete 11 % (5 to 19), the other 12 49 % (18 to 68). Model and harness both differ from job
+  14998; the told limit made no difference (job 15025, not told: DS 7.05, 31.86 %).
+  The same harness and 7 m/s² with more acceleration told (`COSIM_ACCEL_LIMIT_MPS2`): `k_0161_1000` at 3.75 m/s² DS
+  6.45, 34.85 % (job 15027); `k_0162_1000` at 2.5 DS 5.40, 37.23 % (job 15035), at 2.95 DS 5.61, 32.71 % (job 15089),
+  at 2.95 with a goal radius of 2 m instead of 10 DS 6.22, 39.80 % (job 15091), at 6.1 DS 5.97, 30.07 % (job 15032, the
+  number on wandb). No two of these seven differ by two standard errors: that of a difference over the 20 routes is 0.6
+  to 1.4 in DS and 3.4 to 6.8 points in route completion, and the three seeds of one job lie up to 28 points apart.
+  `docs/history/town13_val.md`, "The acceleration cap in the CARLA evaluations".
+  The normalized driving score (NDS: `results.csv`, "Avg. Normalized DS"; user, 2026-12-12: "more robust to the
+  exponential nature of collisions") shows the progress that DS hides: `k_0151_1000` 1.69 (job 14772), 1.90 (14799), 5.68
+  (14998), and with the current harness and stop lines across the lanes 7.07 and 6.94 (job 15068, two evaluations: DS
+  6.78 and 7.18, 25.5 and 21.0 %); `k_0161_1000` 8.69 (job 15024); `k_0162_1000` 9.72 (job 15035). With that model a goal
+  radius of 3 to 6 m gave 43 to 46 % (8 to 10 m: 37 to 39 %) and the same NDS, and no cap from 2.6 to 2.95 m/s² changed
+  a score beyond the noise (`eval/README.md`, "The goal radius"). All of it is from before the defaults of 2026-12-12
+  (goal radius 5 m, cap 2.6 m/s², stop lines across the lanes; section 11), as far as no other value is given.
 - AlpaSim (official score, 400 scenes): the reference's run 86 model (`reference_runs/k_scaled_0086_1000`) 0.7901,
   with the reference's pipeline (the user's job 6823) and with `spc_alpasim`; since 2026-11-29 in every evaluation
   suite (user). Job 10770's run 0.7427 (5.83 km per at-fault incident, a collision in 11.5 % of the scenes) and

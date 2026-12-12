@@ -800,7 +800,7 @@ TEST_CASE(the_settings_come_from_the_environment_with_the_reference_checks) {
     for (const char *name : {"COSIM_MAX_SPEED_MPS", "COSIM_ZERO_PARTNER_STOPPED_TIME", "COSIM_VRU_SIZE_PAD_M",
                              "COSIM_OBS_SLOTS_PARTNERS_N", "COSIM_PEDAL_YELLOW_MARGIN", "COSIM_PEDAL_REVERSE",
                              "COSIM_SLIP_FORWARD_ONLY", "COSIM_STOP_SIGN_LANE_LINES", "COSIM_BRAKE_LIMIT_MPS2",
-                             "COSIM_ACCEL_LIMIT_MPS2", "COSIM_TWO_WHEELER_SIZE_PAD_M", "COSIM_PERCEIVED_SIZE_MARGIN_M",
+                             "COSIM_ACCEL_LIMIT_MPS2", "COSIM_GOAL_RADIUS_M", "COSIM_TWO_WHEELER_SIZE_PAD_M", "COSIM_PERCEIVED_SIZE_MARGIN_M",
                              "COSIM_STANDSTILL_JERK_DEADBAND_MPS3", "COSIM_TOWN_BIN_DIR",
                              "COSIM_TELEMETRY", "COSIM_OBS_HTML", "COSIM_OBS_HTML_RENDER", "COSIM_OBS_HTML_MAX_STEPS",
                              "COSIM_OBS_HTML_MAX_PARTS", "COSIM_OBS_HTML_COMPACT", "COSIM_WORLD_LOG", "COSIM_DEVICE"}) {
@@ -821,6 +821,7 @@ TEST_CASE(the_settings_come_from_the_environment_with_the_reference_checks) {
     CHECK(!defaults->stop_sign_lane_lines);     // the reference: the trigger volume's reported width
     CHECK(!defaults->brake_limit_mps2);         // the reference: every agent brakes at 5 m/s^2 and is not told
     CHECK(!defaults->accel_limit_mps2);         // the reference: C_acc 1, a positive cap of 2.5 m/s^2
+    CHECK(!defaults->goal_radius_m);            // the reference: 10 m
     CHECK_EQ(defaults->perceived_size_margin_m, 0.2);         // the reference's COSIM_EVAL_OVERRIDES
     CHECK_EQ(defaults->standstill_jerk_deadband_mps3, 1.5);
     CHECK(defaults->telemetry_dir.empty() && defaults->obs_html_dir.empty() && defaults->world_log_dir.empty());
@@ -935,6 +936,22 @@ TEST_CASE(the_settings_come_from_the_environment_with_the_reference_checks) {
         CHECK(refused_settings.error().starts_with("COSIM_ACCEL_LIMIT_MPS2"));
     }
     ::unsetenv("COSIM_ACCEL_LIMIT_MPS2");
+    ::setenv("COSIM_GOAL_RADIUS_M", "4.5", 1);
+    auto with_radius = spc::cosim_settings_from_environment(towns);
+    REQUIRE(with_radius.has_value());
+    REQUIRE(with_radius->goal_radius_m.has_value());
+    CHECK_EQ(*with_radius->goal_radius_m, 4.5);
+    ::setenv("COSIM_GOAL_RADIUS_M", "", 1);  // empty text: the reference's 10 m, as unset
+    auto empty_radius = spc::cosim_settings_from_environment(towns);
+    REQUIRE(empty_radius.has_value());
+    CHECK(!empty_radius->goal_radius_m);
+    for (const char *refused_radius : {"abc", "0", "-1", "inf", "nan"}) {
+        ::setenv("COSIM_GOAL_RADIUS_M", refused_radius, 1);
+        auto refused_settings = spc::cosim_settings_from_environment(towns);
+        REQUIRE(!refused_settings.has_value());
+        CHECK(refused_settings.error().starts_with("COSIM_GOAL_RADIUS_M"));
+    }
+    ::unsetenv("COSIM_GOAL_RADIUS_M");
     ::setenv("COSIM_PERCEIVED_SIZE_MARGIN_M", "0", 1);  // Town13 validation's (user, 2026-12-11)
     ::setenv("COSIM_STANDSTILL_JERK_DEADBAND_MPS3", "0", 1);
     auto true_size = spc::cosim_settings_from_environment(towns);
@@ -1110,16 +1127,42 @@ TEST_CASE(an_acceleration_cap_reaches_the_shadow_env_as_c_acc_only_within_the_tr
                               "2.5 m/s^2)") != std::string::npos);
 }
 
-TEST_CASE(the_policy_is_told_the_acceleration_cap_of_the_carla_car_as_c_acc) {
+TEST_CASE(a_goal_radius_reaches_the_shadow_env_only_within_the_trained_range) {
+    // COSIM_GOAL_RADIUS_M (ours): env.goal_radius, which the simulator reaches goals by and shows the policy; the
+    // clean-eval profile's 10 m when unset; every run draws it from [2, 12] m
+    auto run = spc::config_load_run_settings(kGolden + "/run_reference");
+    REQUIRE(run.has_value());
+    spc::CosimCarlaSettings settings;
+    settings.town_bin = "unused.bin";
+    auto plain = spc::cosim_carla_env_setup(run->config, settings);
+    REQUIRE(plain.has_value());
+    CHECK_EQ(plain->env.goal_radius, 10.0);
+    for (double radius : {2.0, 4.5, 12.0}) {
+        settings.goal_radius_m = radius;
+        auto inside = spc::cosim_carla_env_setup(run->config, settings);
+        REQUIRE(inside.has_value());
+        CHECK_EQ(inside->env.goal_radius, radius);
+    }
+    for (double outside : {1.9, 12.5}) {
+        settings.goal_radius_m = outside;
+        auto refused = spc::cosim_carla_env_setup(run->config, settings);
+        REQUIRE(!refused.has_value());
+        CHECK(refused.error().find("is outside the trained goal radii [2, 12] m") != std::string::npos);
+    }
+}
+
+TEST_CASE(the_policy_is_told_the_acceleration_cap_and_the_goal_radius) {
     // The whole shadow ego on the golden route's first tick (a scripted policy in place of the network): the
     // observation's C_acc column, reward coefficient 16 after the ego features, normalized over the trained range
-    // [0.666, 1.5] to [-1, 1] (fast_observations.h)
-    const auto told_accel_scale = [](std::optional<double> accel_limit_mps2, const std::string &tag) {
+    // [0.666, 1.5] to [-1, 1] (fast_observations.h); the goal radius is coefficient 0, over [2, 12] m
+    const auto told_coefficient = [](int coefficient, std::optional<double> accel_limit_mps2,
+                                     std::optional<double> goal_radius_m, const std::string &tag) {
         const std::vector<spc::JsonValue> messages = stream_messages();
         spc::CosimSettings settings = settings_in(kOutput + "/" + tag);
         settings.obs_html_dir.clear();
         settings.world_log_dir.clear();
         settings.accel_limit_mps2 = accel_limit_mps2;
+        settings.goal_radius_m = goal_radius_m;
         auto rows = std::make_shared<std::vector<std::vector<float>>>();
         auto created = spc::ShadowEgo::create(kModel, tag, settings, [rows](std::span<const float> row, bool) {
             rows->emplace_back(row.begin(), row.end());
@@ -1139,11 +1182,14 @@ TEST_CASE(the_policy_is_told_the_acceleration_cap_of_the_carla_car_as_c_acc) {
         REQUIRE(rows->size() == 1);
         const spc::ObservationLayout layout = spc::observation_layout(shadow.env_config());
         REQUIRE(rows->front().size() == static_cast<size_t>(layout.row_float_count));
-        return static_cast<double>(rows->front()[static_cast<size_t>(layout.ego_feature_count + 16)]);
+        return static_cast<double>(rows->front()[static_cast<size_t>(layout.ego_feature_count + coefficient)]);
     };
     const double low = static_cast<double>(0.666f), high = 1.5;
-    CHECK_NEAR(told_accel_scale(std::nullopt, "accel_unset"), 2.0 * (1.0 - low) / (high - low) - 1.0, 1e-6);
-    CHECK_NEAR(told_accel_scale(3.75, "accel_top"), 1.0, 1e-6);  // C_acc 1.5, the top of the trained range
+    const std::optional<double> unset;
+    CHECK_NEAR(told_coefficient(16, unset, unset, "accel_unset"), 2.0 * (1.0 - low) / (high - low) - 1.0, 1e-6);
+    CHECK_NEAR(told_coefficient(16, 3.75, unset, "accel_top"), 1.0, 1e-6);  // C_acc 1.5, the top of the trained range
+    CHECK_NEAR(told_coefficient(0, unset, unset, "radius_unset"), 2.0 * (10.0 - 2.0) / 10.0 - 1.0, 1e-6);
+    CHECK_NEAR(told_coefficient(0, unset, 4.0, "radius_4"), 2.0 * (4.0 - 2.0) / 10.0 - 1.0, 1e-6);
 }
 
 namespace {

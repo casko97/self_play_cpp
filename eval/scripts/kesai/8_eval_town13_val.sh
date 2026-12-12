@@ -33,6 +33,9 @@
 # The generic job shows the ego its own true box and zeroes no small jerk of a standing ego on this benchmark
 # (COSIM_PERCEIVED_SIZE_MARGIN_M 0, COSIM_STANDSTILL_JERK_DEADBAND_MPS3 0; user, 2026-12-11: "I want to keep this
 # setting as default for now"); longest6 keeps the server's, the reference's 0.2 m and 1.5 m/s^3.
+# On longest6 as here, the generic job draws stop lines across their lanes, counts a goal as reached at 5 m and caps the
+# ego's acceleration at 2.6 m/s^2 (COSIM_STOP_SIGN_LANE_LINES 1, COSIM_GOAL_RADIUS_M 5, COSIM_ACCEL_LIMIT_MPS2 2.6; user,
+# 2026-12-12: "Also make those the default values."), where the server's defaults are the reference's.
 # The routes file is driven as it is, the 8 routes that start in a parking lane included (user, 2026-12-09: "we
 # definetly don't drop scenarios or hack the benchmark in any other way"): the generic job takes no other file.
 # Not in the reference. RUN_DIR must be given, and CARLA, CaRL and the conda environment are taken from EXTERNAL_HOME

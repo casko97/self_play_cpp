@@ -90,6 +90,10 @@ struct CosimSettings {
     // whose full throttle gives 5 to 7 m/s^2 there (eval/cosim/README.md, "What CARLA 0.9.15's vehicles accelerate at
     // full throttle").
     std::optional<double> accel_limit_mps2;
+    // COSIM_GOAL_RADIUS_M (ours, not in the reference): the distance at which the ego's goal counts as reached, m,
+    // which the policy is told as the goal-radius coefficient that every run's agents draw from [2, 12]; unset or
+    // empty: the reference's 10. At 10 a goal on the route's lane is reached from the lane beside it.
+    std::optional<double> goal_radius_m;
     // COSIM_PERCEIVED_SIZE_MARGIN_M (ours, not in the reference): metres added on each side to the length and the
     // width of the ego's own box in its observation (eval_perceived_size_margin_m); unset or empty: the reference's
     // kCosimPerceivedSizeMarginM, 0.2. Training shows the true box. 0 on Town13 validation (user, 2026-12-11).

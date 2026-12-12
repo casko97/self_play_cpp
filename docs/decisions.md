@@ -128,10 +128,18 @@ that number:
 - **Town13's stop signs get lines across their lanes, where the leaderboard counts the stop** (2026-12-11: "In the
   town 13 evaluations the model still gets stop sign infractions. This is likely due to stop signs not being correctly
   put into the map of the policy. Fix it."). `COSIM_STOP_SIGN_LANE_LINES` (the server's default 0;
-  `eval_longest6_v2.sh` sets 1 for `BENCHMARK=town13_val`): the line spans the driving lane and lies 0.295 m past the
-  trigger centre on Town13 (`eval/cosim/README.md`, "Stop signs"). Town13 only is this file's reading: the request
-  named Town13, and longest6's hand-placed signs already give lines across the lane (2.70 to 5.12 m), where the
-  setting would move them 0.3 m and change numbers that compare with the reference's. longest6 is the user's call.
+  `eval_longest6_v2.sh` sets 1): the line spans the driving lane and lies 0.295 m past the
+  trigger centre on Town13 (`eval/cosim/README.md`, "Stop signs"). longest6, whose hand-placed signs already give lines
+  across the lane (2.70 to 5.12 m), followed on 2026-12-12 (next item).
+- **The CARLA jobs drive with a goal radius of 5 m, an acceleration cap of 2.6 m/s² and stop lines across the lanes, on
+  Town13 and on longest6 v2** (2026-12-12, to the sweeps of radius and cap with `k_0162_1000`: "Ok so lets queue a run
+  that combines the best config. Use 5m radius, limit of 2.6 and the stop sign fix. Also make those the default
+  values.", and for longest6: "Also put the same values on longest6 than on Town 13."). `COSIM_GOAL_RADIUS_M` 5,
+  `COSIM_ACCEL_LIMIT_MPS2` 2.6 and `COSIM_STOP_SIGN_LANE_LINES` 1 in `eval_longest6_v2.sh`; the policy server's own
+  defaults and the other co-simulations keep the reference's. "The same values" is read as these three: the ego's true
+  size, the standstill deadband, the reverse gear, props, parked cars and the stopped time stay Town13's alone. On
+  Town13 the normalized driving score counts beside the driving score ("more robust to the exponential nature of
+  collisions"). Later longest6 v2 scores do not compare directly with those from before (`docs/results.md`).
 - **The braking limit is drawn per agent and shown to the policy, as an option, and one thing is changed per run**
   (2026-12-11, after route 13 of job 14799 hit the car ahead at six of Town13's hard stops: "Maybe we should set it to
   random between -5 to -11 and tell the policy about it as an input? then we can configure it at inference time to

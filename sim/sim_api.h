@@ -734,6 +734,10 @@ typedef struct SimCosimConstants {
     double max_backward_speed;            /* MAX_BACKWARD_SPEED (m/s, negative): the reversing speed floor */
     double accel_lat_norm;                /* ACCEL_LAT_LIMIT[1]: obs[5] * it = the lateral acceleration (m/s^2); the
                                            * binding does not export it (alpasim-training's ACCEL_LAT_NORM = 4.0) */
+    /* REWARD_BOUNDS[REWARD_COEF_GOAL_RADIUS]: the range training draws an agent's goal radius from, m (ours; the
+     * binding does not export it) */
+    double goal_radius_min;
+    double goal_radius_max;
     /* REWARD_BOUNDS[REWARD_COEF_ACC]: the trained C_acc range, in which conditioning_accel_scale must lie (ours; the
      * binding does not export it) */
     double accel_scale_min;

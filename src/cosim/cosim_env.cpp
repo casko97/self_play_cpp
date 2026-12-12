@@ -166,6 +166,20 @@ std::expected<CosimEnvSetup, std::string> cosim_carla_env_setup(const TrainerCon
                 as_float(constants.accel_long_max)));
         }
     }
+    // COSIM_GOAL_RADIUS_M (ours): over the clean-eval profile's 10 m, inside the range training draws it from
+    if (settings.goal_radius_m) {
+        SimCosimConstants constants{};
+        sim_cosim_constants(&constants);
+        const double radius = *settings.goal_radius_m;
+        if (!(constants.goal_radius_min <= radius && radius <= constants.goal_radius_max)) {
+            return std::unexpected(std::format("COSIM_GOAL_RADIUS_M={} is outside the trained goal radii [{:g}, {:g}] m",
+                                               cfg::format_scalar(radius), constants.goal_radius_min,
+                                               constants.goal_radius_max));
+        }
+        if (auto applied = apply(config, "goal_radius", cfg::format_scalar(radius)); !applied) {
+            return std::unexpected(applied.error());
+        }
+    }
 
     // ShadowEgo._load_policy_and_env's structural keys
     const int agent_slots = run.env.max_agents_per_env;  // ShadowEgo.num_agents

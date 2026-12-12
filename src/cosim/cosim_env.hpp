@@ -41,6 +41,9 @@ struct CosimCarlaSettings {
     // COSIM_ACCEL_LIMIT_MPS2 (ours): the ego's positive acceleration cap, m/s^2, as C_acc = it / ACCEL_LONG_LIMIT[1];
     // nullopt: C_acc 1, the reference's 2.5 m/s^2
     std::optional<double> accel_limit_mps2 = std::nullopt;
+    // COSIM_GOAL_RADIUS_M (ours): the distance at which the ego's goal counts as reached, m, which the policy is told
+    // (its goal-radius coefficient); nullopt: the clean-eval profile's 10 m, the reference's
+    std::optional<double> goal_radius_m = std::nullopt;
     // COSIM_PERCEIVED_SIZE_MARGIN_M and COSIM_STANDSTILL_JERK_DEADBAND_MPS3 (ours): the reference's unless set
     double perceived_size_margin_m = kCosimPerceivedSizeMarginM;
     double standstill_jerk_deadband_mps3 = kCosimStandstillJerkDeadbandMps3;
@@ -56,8 +59,9 @@ struct CosimEnvSetup {
 // outside the run's trained C_vel range [base / scale, base * scale] (cosim_max_speed_mps) and a partner slot count
 // below 1, with the reference's messages, and (ours) a braking limit outside the run's trained range
 // [5, env.brake_limit_random_max_mps2], or any for a run trained without that key, an acceleration cap outside the
-// run's trained C_acc range times 2.5 m/s^2 ([1.665, 3.75], or up to 2.5 x env.accel_scale_random_max), and a size
-// margin or a standstill deadband below 0 or not finite.
+// run's trained C_acc range times 2.5 m/s^2 ([1.665, 3.75], or up to 2.5 x env.accel_scale_random_max), a goal radius
+// outside the range every run draws it from ([2, 12] m), and a size margin or a standstill deadband below 0 or not
+// finite.
 std::expected<CosimEnvSetup, std::string> cosim_carla_env_setup(const TrainerConfig &run,
                                                                 const CosimCarlaSettings &settings);
 

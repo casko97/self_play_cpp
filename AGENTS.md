@@ -305,9 +305,10 @@ Running:
 
 Open, the newest first:
 
-- **Town13's stop signs: `COSIM_STOP_SIGN_LANE_LINES`, on for Town13** (user, 2026-12-11: "Fix it."). CARLA turns
+- **Town13's stop signs: `COSIM_STOP_SIGN_LANE_LINES`, on by default** (user, 2026-12-11: "Fix it."). CARLA turns
   their trigger volumes with the road, so lines were 0.02 to 3.41 m; at 0.15 and 0.21 m the ego ran 8 of 8 (job 14998).
-  Committed as 110f846 (check 15039). Town13 validation of `k_0151_1000` with it: job 15068, against job 14998.
+  Committed as 110f846. With it 0.062 signs run per km (job 15068, 22 in two evaluations) against 0.120; 13 of the 22 at
+  two signs that book every normal stop. Open: in 5 the ego rolls through at 0.4 to 0.7 m/s.
   `docs/history/town13_val.md`, "Stop signs".
 - **CARLA shows bicycles unpadded (`COSIM_TWO_WHEELER_SIZE_PAD_M`, the server's default 0, uncommitted); the ego still
   waits behind standing ones** (user, 2026-12-11; Town13 job 15018, seed 0). It passed a riding pair at once where
@@ -330,16 +331,14 @@ Open, the newest first:
   0.75 m to the shoulder's edge (no off-road), but 0.02 to 0.35 m to the 2.24 m it is told (the size margin); it
   passed 1 of those 18. With the margin at 0.05 (job 15015) routes 7 and 17 still stood until "blocked", asking to
   creep below the standstill deadband. `docs/history/town13_val.md`, "Oncoming cars that invade the ego's lane".
-- **The braking limit per agent: its full run `k_0161_1000` trains** (user, 2026-12-11: "I pulled on the cluster
-  you can queue the training"). Job 14986 on `rtx-06` since 16:47 (check job 14985 passed): `k_0151_1000`'s command at
-  0b528ac with `env.brake_limit_random_max_mps2=11`, nuPlan and self-play in the job; behind it longest6 v2 15009 and
-  Town13 with `COSIM_BRAKE_LIMIT_MPS2=7` (15024, CPU only, from 4c2efd3), AlpaSim 15011, Town13 15025 unset (the
-  control). Then the HardBreakRoute table (`hbr_lead.py`). `docs/history/town13_val.md`, "Cars ahead that brake hard".
-- **`k_0162_1000` trains C_acc up to 3.0; Town13 tries C_acc 1.5 on `k_0161_1000`** (user, 2026-12-11).
-  `k_0161_1000` with `env.accel_scale_random_max=3.0` (ff11297; tree `accel_range`): check 15040 passed, run 15030,
-  evals 15031 to 15035 (CARLA at brake 7 with 6.1 m/s², and without, no report). Job 15027: `k_0161_1000` at 3.75
-  m/s² and brake 7, against 15024. Later: a cap by power, a braking jerk that grows with the limit.
-  `docs/history/town13_val.md`, "The acceleration cap in the CARLA evaluations".
+- **The braking limit per agent: `k_0161_1000` is evaluated** (section 1.2: longest6 v2 70.84, AlpaSim 0.9516, nuPlan
+  0.9297 and 0.9269). Telling it 7 m/s² on Town13 changed no score (jobs 15024, 15025). Open: the HardBreakRoute table
+  (`hbr_lead.py`), which the run was for. `docs/history/town13_val.md`, "Cars ahead that brake hard".
+- **The CARLA jobs' new defaults: goal radius 5 m, acceleration cap 2.6 m/s², stop lines across the lanes** (user,
+  2026-12-12, section 11; uncommitted). `k_0162_1000` with them: longest6 v2 85.8 %, DS 67.43 (job 15126; before 92.4 %,
+  71.26); running: Town13 job 15125 (against 15035), the sweeps' radius 4 m (15113), and Town13 told a cap of 6.1 m/s² and
+  α_comfort 0 (15127). Open, the user's: whether longest6 keeps them. Later: a cap by power, a braking jerk that grows
+  with the limit. `eval/README.md`, "The goal radius"; `eval/cosim/README.md`, "A higher cap makes the car slower".
 
 - **The first frame of every NuRec replay episode has almost no traffic** (user, 2026-12-09). NuRec's scene files mark
   nearly every agent but the ego invalid in log frame 0: py123d's NuRec parser starts its frame grid before the recording
@@ -349,7 +348,7 @@ Open, the newest first:
 - **CARLA's Town13 validation: DS 7.00 with the harness of commit 0b528ac** (job 14998, `k_0151_1000`; job 14799
   before: 3.18). 52 of 60 runs end "deviated from the route": 27 at right turns (18 from the lane beside the route's),
   13 at left turns across traffic, 12 backed up 30 m along the route (the leaderboard's rule). A goal radius of 2 m
-  instead of 10 got 4 of 12 such runs past their place (try-out 15014). Open, the user's: that radius, the
+  instead of 10 got 4 of 12 such runs past their place (try-out 15014). Open, the user's: the
   guardrail inside the road edge, the standstill deadband (routes 5, 15). `eval/README.md`, "The score with the harness of 2026-12-11".
 - **The human-pose reward waits, off, for more data and a benchmark that scores closeness to the human** (user,
   2026-12-10, section 11). It helped in no evaluation and cost nuPlan progress from 0.05 on (sections 1.2 and 4.2).

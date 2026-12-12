@@ -2004,6 +2004,141 @@ afterward you can queue a third eval of that model."
   values moved to `tests/env/test_env_config.cpp`, and `test_trainer_config` checks the default, the override, `null` and
   both files. `resubmit_check.sh` applied it to the tree (40 files checked), queued check 15040 with the same settings
   and pointed the waiting run 15030 at it (`scontrol update ... Dependency=afterok:15040`), so the run keeps its place.
+- **The results** (2026-12-12; all jobs ended with exit code 0: the run 15030 in 3 h 38 min, 15031 to 15035, and 15011,
+  15025 and 15027 of `k_0161_1000`). Scores in `docs/results.md` section 1.2 and its Town13 item.
+  - *The model.* `k_0162_1000` against `k_0161_1000` at the same settings: nuPlan 0.9300 and 0.9180 (0.9297, 0.9269),
+    self-play 60 infractions (84), longest6 v2 71.26 (70.84; difference over the 36 routes 0.4 +- 3.8), AlpaSim 0.9629
+    (0.9516), Town13 DS 5.40 and 37.2 % (6.43, 33.7 %; -1.0 +- 0.8 and +3.5 +- 5.5 over the 20 routes).
+  - *The told cap.* More acceleration told scored no better: `k_0161_1000` on Town13 at 3.75 +0.0 +- 0.6 DS and +1.2 +-
+    4.4 points; `k_0162_1000` at 6.1 on Town13 +0.6 +- 0.7 DS and -7.2 +- 5.4 points, on longest6 v2 -2.2 +- 2.6 DS.
+    The telemetry says why: the car accelerates less (`eval/cosim/README.md`, "A higher cap makes the car slower").
+    The proposal of 3.75 m/s² above expected the opposite and is withdrawn.
+  - *The told braking limit.* Job 15025 (not told) against 15024 (7 m/s²): DS 7.05 and 31.9 % against 6.43 and 33.7 %.
+  - *Seed 0 is not a hard seed*, as the low 16.4 % of job 15024 had suggested: the other four jobs have 33 to 37 % on it.
+  - *A slip on the way:* rebuilding the request by integrating the telemetry's actions seemed to part from the throttle
+    above 2.5; the script had reset it at standstill, where a launch's request already builds up. The shares in the
+    table come from the throttle alone. Scripts: the session's scratchpad.
+  - On wandb the run's `final_eval/longest6_v2_DS` (69.04) and `final_eval/town13_val_DS` (5.97) are the jobs told 6.1,
+    as designed; the ones at 2.5 (71.26, 5.40) are in the run's `eval/` only.
+  - Raising the training's comfort threshold instead was tried before: `k_0147_1000` (4.05 m/s², 100 B) drove faster
+    and half as safe (longest6 v2 57.15 against 73.62), and the setting was removed.
+- **A cap of 2.95 m/s²** (user, 2026-12-12: "what is the higest limit where the policy would stay within the comfort
+  limit automatically?", then "Ok start a run with that"): `k_0162_1000` on longest6 v2 (job 15088, rtx-06) and Town13
+  (job 15089, rtx-00), submitted at 14:18 from the tree `accel_range` (its 40 files checked), so that against jobs 15034
+  and 15035 only the cap differs: the clone's Town13 default has the stop lines of 110f846 since. No wandb report. The
+  measure is the telemetry (launches, share of ticks above 2.0 and 2.5 m/s²); the scores' noise is larger than the
+  effect to expect from 18 % more acceleration.
+- **The goal radius at 2 m on top** (user, 2026-12-12: "can also run another ablation on top where you put the goal
+  radius to 2 meters? Want to see if this improves Route completion"): jobs 15091 (Town13) and 15092 (longest6 v2),
+  submitted at 14:24, the settings of 15089 and 15088. The radius is a constant (`kCleanEvalOverrides`,
+  `src/cosim/cosim_env.cpp`), so the scratch tree `accel_goal2` is `accel_range` with that line at 2.0 and two labels
+  in the job script (the folder's `_goalradius2`, `goal_radius_m 2` in `run_info.txt`); the policy is told the 2 m, the
+  bottom of its trained U(2, 12). Job 15014 had tried it with `k_0151_1000` on six routes (RC 22.7 against 9.6 %, "The
+  goal radius" above). With 10 m the jobs of `k_0162_1000` differ by 7 points of route completion among themselves,
+  so the comparison is with 15089 and with all its Town13 jobs at 10 m together.
+- **longest6 v2 at 2.95 m/s² and at 2 m** (jobs 15088 and 15092, 2026-12-12; `k_0162_1000`, brake 7; job 15034 is the
+  cap 2.5 at 10 m, DS 71.26, RC 92.4 %).
+  - *2.95 m/s²:* DS 72.88, RC 90.0 % (+1.6 +- 2.6 and -2.4 +- 2.8 over the 36 routes). The car still launches slower
+    than at 2.5: 0.3 to 8 m/s without slowing in 4.80 s (median; fastest tenth 3.20) against 2.95 s (2.75), at 6.1
+    5.55 s (3.90). So staying below the comfort threshold is not enough for the policy to ask for the whole cap.
+  - *The goal radius 2 m:* DS 63.75, RC 84.0 % (-9.1 +- 4.0 and -6.1 +- 4.3 against 15088); 26 runs blocked against
+    15. Goals are consumed at 1.90 m (median; 9.90 at 10 m). 12 of the 26 stand 2 to 4.5 m from the goal they are on
+    (routes 8, 9, 12, 14, 20, 23, 31, 32 and 33), so within 3 m outside the radius; 5 of the 15 at 10 m do as well.
+  - Job 15091 (`dev`) preempted the stop signs' job 15068 (`low`) on rtx-06 at 14:25 after 34 min; Slurm started that
+    again at 14:28, and its first folder (`..._135227_15068`) has no results.
+- **Sweeps of the cap and of the goal radius** (user, 2026-12-12: "Try to do some runs to tune this. How 2.6, 2.7, 2.8,
+  2.9 Also for the goal radius try to find the optimal radius (3,4,5,6,7,8,9). Do this independently of each other.
+  Queue all runs since the computer might be turned off"). `k_0162_1000`, brake 7, longest6 v2 and Town13, three seeds;
+  one setting changes at a time: the caps with the radius at 10 m, the radii with the cap at 2.5. The baseline of both
+  is jobs 15034 and 15035. Everything is in `experiments/scratch/sweep_0162/` on the cluster: `jobs.tsv` (sweep,
+  value, benchmark, job), the two submit scripts, `summarize.py` and, behind the last job, `summary.md` (job 15117;
+  the script can be run before that and lists what is missing).
+  - Caps: jobs 15094 to 15101, tree `accel_range`. Radii: jobs 15103 to 15116, tree `goal_radius`, which is
+    `accel_range` with `goal_radius.patch` (`COSIM_GOAL_RADIUS_M`, the same code as the repository's), not the clone's
+    code, whose Town13 default has other stop lines since 110f846 and would not compare with the baseline.
+  - To spare job 15068 (`low`, rtx-06) the longest6 jobs exclude rtx-06 and the Town13 jobs waited for its end (changed
+    at 16:25, next item).
+  - The radius' check job 15102 failed on its own script (`--print-settings` without `--checkpoint`) after its build
+    and tests had passed; the remaining checks were run by hand (3 to 9 m taken, 1 m refused, 10 recorded when unset)
+    and the jobs released from it (`scontrol update ... Dependency`), which keeps their places.
+  - The setting in the repository (uncommitted): the whole suite passed on 36a7749 with the same patch (job 15118, tree
+    `goal_radius_head`, 110 of 110, `eval_python_tests` skipped there and its job-script tests run on this PC).
+- **The sweeps' longest6 v2 half, and Town13 at 2.95 m/s² and at 2 m** (2026-12-12, 16:20).
+  - *longest6 v2* (108 route runs each; differences to job 15034, DS 71.3 and RC 92.4 %, over the 36 routes):
+
+    | Cap, m/s² (job) | RC | difference | DS | difference | Blocked |
+    |---|---|---|---|---|---|
+    | 2.6 (15096) | 89.3 | -3.1 +- 2.9 | 70.3 | -1.0 +- 2.6 | 12 |
+    | 2.7 (15094) | 91.6 | -0.8 +- 2.1 | 67.8 | -3.4 +- 1.7 | 11 |
+    | 2.8 (15097) | 92.9 | +0.5 +- 2.3 | 73.9 | +2.6 +- 2.6 | 9 |
+    | 2.9 (15095) | 92.6 | +0.3 +- 1.4 | 71.5 | +0.3 +- 2.0 | 14 |
+
+    | Goal radius (job) | RC | difference | DS | difference | Blocked |
+    |---|---|---|---|---|---|
+    | 3 m (15104) | 85.6 | -6.7 +- 3.3 | 68.9 | -2.3 +- 4.0 | 20 |
+    | 4 m (15106) | 86.2 | -6.1 +- 2.7 | 72.8 | +1.5 +- 2.7 | 13 |
+    | 5 m (15103) | 88.1 | -4.2 +- 3.2 | 72.6 | +1.3 +- 3.0 | 12 |
+    | 6 m (15107) | 89.4 | -3.0 +- 3.4 | 71.4 | +0.1 +- 3.5 | 15 |
+    | 7 m (15105) | 88.5 | -3.9 +- 3.4 | 68.6 | -2.6 +- 3.4 | 19 |
+    | 8 m (15108) | 92.9 | +0.5 +- 3.0 | 71.7 | +0.4 +- 3.5 | 14 |
+    | 9 m (15109) | 89.9 | -2.5 +- 2.8 | 68.7 | -2.6 +- 3.3 | 16 |
+
+    The caps' scores are noise (2.7 and 2.8 drive alike and lie 6 points of DS apart); the launches are not: the
+    policy uses the whole cap up to 2.7 and holds back from 2.9 on (`eval/cosim/README.md`, "A higher cap makes the car
+    slower"). The radius has a trend in route completion, +0.94 +- 0.36 points per metre, and none in the score.
+  - *Town13* (60 route runs each): at 2.95 m/s² (job 15089) DS 5.61, RC 32.7 %, launches 5.35 s (median; 4.20 at 2.5);
+    with the 2 m radius on top (job 15091) DS 6.22, RC 39.8 %: +7.1 +- 4.6 points against 15089 and +6.5 +- 3.6 against
+    the model's three jobs at 10 m together. By seed +5.3, +18.3 and -2.3, so no proof of a better route completion.
+  - *The waiting Town13 jobs, changed at 16:25.* Two jobs of 480 GB do not fit into the 936.8 GB a node gives, five
+    nodes were held by jobs of 900 GB and by trainings, and `rtx-00` stood idle while all eleven waited for 15068. They
+    ask for 468 GB since (39 route runs at a time instead of 40), two to a node. 15101, 15111, 15098, 15110, 15113 and
+    15112 exclude rtx-06 instead of waiting, and the first two started at once; the other five still wait for 15068.
+  - *Job 15068 was preempted again*, at 15:16 after 48 min, by another user's `dev` job of 160 GB: job 15091 stood beside
+    it on rtx-06 (864 GB together) and this sweep held 800 GB of rtx-00. It started anew at 16:03, when 15091 had ended;
+    the folder `..._142809_15068` has no results either.
+- **The sweeps' Town13 half** (2026-12-12, 22:20, with the radii 4 and 7 m, jobs 15113 and 15112, still running). 60
+  route runs each; NDS is the normalized driving score of `results.csv`, its difference to job 15035 with the standard
+  error over the 20 routes.
+
+  | Setting (job) | RC | DS | NDS | difference | Completed | Vehicle collisions per km |
+  |---|---|---|---|---|---|---|
+  | cap 2.5, 10 m (15035) | 37.2 | 5.40 | 9.72 | | 12 | 0.44 |
+  | cap 2.6 (15100) | 42.4 | 5.48 | 10.94 | +1.2 +- 1.3 | 17 | 0.47 |
+  | cap 2.7 (15098) | 34.5 | 6.07 | 8.63 | -1.1 +- 1.2 | 10 | 0.46 |
+  | cap 2.8 (15101) | 38.8 | 5.16 | 8.51 | -1.2 +- 1.6 | 11 | 0.50 |
+  | cap 2.9 (15099) | 38.1 | 6.68 | 10.40 | +0.7 +- 0.9 | 12 | 0.46 |
+  | cap 2.95 (15089) | 32.7 | 5.61 | 8.88 | -0.9 +- 0.9 | 10 | 0.50 |
+  | cap 6.1 (15032) | 30.1 | 5.97 | 6.97 | -2.8 +- 1.4 | 5 | 0.63 |
+  | cap 2.95, 2 m (15091) | 39.8 | 6.22 | 10.01 | +0.3 +- 1.3 | 12 | 0.54 |
+  | 3 m (15111) | 43.3 | 5.12 | 9.58 | -0.1 +- 1.9 | 20 | 0.54 |
+  | 5 m (15110) | 45.3 | 5.42 | 11.13 | +1.4 +- 1.0 | 17 | 0.46 |
+  | 6 m (15114) | 46.0 | 4.15 | 9.30 | -0.4 +- 1.2 | 17 | 0.51 |
+  | 8 m (15115) | 36.7 | 6.13 | 10.23 | +0.5 +- 0.7 | 15 | 0.47 |
+  | 9 m (15116) | 38.6 | 6.24 | 9.21 | -0.5 +- 1.5 | 9 | 0.48 |
+
+  - 3, 5 and 6 m against 8, 9 and 10 m: RC +7.4 +- 3.4, DS -1.0 +- 0.5, NDS +0.3 +- 0.9. Per metre over these six radii:
+    RC -1.23 +- 0.63, DS +0.14 +- 0.09, NDS -0.06 +- 0.20. On longest6 v2 the trend in RC is the other way round (above).
+  - In job 15100 the CARLA server of route 6 seed 1 hung at 19:56 and the job with it; ended by hand at 21:38, the route
+    driven again by the job's own second attempt, all 60 runs complete at 21:44 (`docs/cluster.md` section 9.3).
+- **The combination, and the new defaults** (user: "Ok so lets queue a run that combines the best config. Use 5m radius,
+  limit of 2.6 and the stop sign fix. Also make those the default values.", "Also put the same values on longest6 than on
+  Town 13."). `k_0162_1000` at brake 7: Town13 job 15125 (22:11, rtx-06), to compare with job 15035, and longest6 v2 job
+  15126 (22:14, rtx-06), with job 15034. The tree `goal_radius_head` is the repository's code but for the job script's
+  defaults, so the three values were set by hand, which the folders' names show (`_brake7_accel2.6_goalradius5`,
+  longest6's with `_stoplineslane`). The defaults are in `eval_longest6_v2.sh` for both benchmarks (uncommitted;
+  `eval/tests/spc`: 344 passed, 3 skipped). With them a folder without those tags is one of 5 m, 2.6 m/s² and lines
+  across the lanes; in older ones `run_info.txt` tells (no `goal_radius_m` line: 10 m).
+  - *longest6 v2, job 15126* (9 min 45 s): RC 85.8 %, DS 67.43, NDS 55.21 against 92.4 %, 71.26 and 58.07 in job 15034:
+    -6.6 +- 3.1 points, -3.8 +- 3.5 and -2.9 +- 5.1 over the 36 routes. 81 runs completed (90), 15 blocked (11), 7 off the
+    route (4), 5 timed out (3); stop signs run 5 (6). The radius alone had given -4.2 +- 3.2 points (job 15103), the cap
+    alone -3.1 +- 2.9 (job 15096).
+- **A cap of 6.1 m/s² with a comfort weight of 0** (user, after the question whether the new policy accelerates less than
+  the old one at C_acc 1.5: "Try a run with comfort 0 and the highest value you tested."): Town13 job 15127 (submitted
+  22:44), `k_0162_1000`, brake 7, radius 5 m, stop lines across the lanes, from the tree `comfort0`, in which
+  `kCleanEvalOverrides` tells `reward_comfort` 0.0 instead of 0.05 (the bottom of training's U(0, 0.1)). If the comfort
+  term is what holds the policy back above a told 2.8 m/s², it should now use the cap. The measure is the launches
+  (`launches_by_limit.py`): 6.00 s at 6.1 with 0.05 (job 15032), 4.25 s at 2.6 (15100). The scores compare with job
+  15125. The weight covers cornering, braking and jerk too, so the whole drive may get rougher.
 
 ## Stop signs (2026-12-11)
 
@@ -2110,3 +2245,25 @@ files in `job14998/`, the dump in `stop_signs_*_15028.json`).
   braking limit differ. By seed 16.4, 44.3 and 40.4 % (14998: 12.2, 11.6, 9.8); on seed 0 `k_0151_1000` with most of the
   new harness had 15.0 % (job 15017). Separating model and harness was offered (a Town13 job of `k_0151_1000` with the
   harness of 4c2efd3) and declined (user: "no need to seperate them").
+- **The result of job 15068** (2026-12-12; user: "the stop sign experiment just should have lower stop sign infractions
+  than the baseline irrespective of other things"). In `low` the job was preempted three times, the third time after all
+  60 route runs had finished, so there are two full evaluations, the folders `..._160328_15068` and `..._165813_15068`:
+  DS 6.78 and 7.18, RC 25.5 and 21.0 %, normalized DS 7.07 and 6.94 (job 14998: 7.00, 11.2 %, 5.68; the harness differs
+  in four other settings). Stop signs run per km (`results.csv`): 0.052 and 0.075 against 0.120, together 22 in 353 km
+  against 10 in 83 km (a chance of 7 % at equal rates). At the 38 signs both passed: 17 of 324 passes against 10 of 153,
+  which is 8.4 of 153 at the baseline's mix of signs. Without the split signs 0.025 per km against 0.072.
+  - *One scored piece, line formerly under 0.5 m:* 0 of 14 passes booked, each with a standstill inside the stretch that
+    counts (before: 4 of 8 booked).
+  - *Split signs* ((2997.2, 2839.7) on routes 2 and 12, (-1049.0, 2223.6) on 6 and 16): 13 of 13 booked although the ego
+    stood still every time. `RunningStopTest` tests the ego's waypoint and 8 more, 0.5 m apart, against the sign's box.
+    Where the box covers 0.1 to 0.3 m of the lane's centre line, the ego is at the sign for a tick or a few in every half
+    metre, and each of these stretches asks for a standstill of its own; no stop line can give that. In six jobs without
+    the fix (15024, 15025, 15035, 15089, 15098, 15101) 43 of 46 passes of split signs are booked; the other 3 drove
+    through at 3.3 to 4.1 m/s and met no such tick.
+  - *The other signs:* 9 of 448 passes booked (2.0 %; job 14998 2 of 141, `k_0161_1000` without the fix 8 of 717). In 5
+    the ego rolled through at 0.4 to 0.7 m/s, slowest 0.5 to 0.7 m past the trigger centre; in 2 (route 15 seed 1, the
+    sign (-1811.1, -783.9)) it drove through at 5 m/s; one stood 7 m too early, one was booked after a standstill inside.
+    8 of the 9 lie at five signs that were clean in 126 passes without the fix: picked afterwards, so only a hint that
+    the moved line has a part in it.
+  - Scripts, added to `experiments/scratch/town13_stop_signs/scripts/` on `jaeger-home` and run on the cluster:
+    `stop_same_signs.py`, `stop_where.py`, `split_signs.py`, `five_signs.py`.

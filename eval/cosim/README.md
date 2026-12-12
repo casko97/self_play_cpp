@@ -70,7 +70,7 @@ VehicleOpensDoorTwoWays, which CARLA's bounding boxes do not show). One of the s
 `COSIM_BRAKE_LIMIT_MPS2` (not in the reference; unset: its 5 m/s^2) tells a run trained with
 `env.brake_limit_random_max_mps2` what its car can brake and lets the shadow env brake that hard (`src/cosim/README.md`;
 CARLA's cars brake at about 7 m/s^2 at full pedal, "What CARLA 0.9.15's vehicles brake at full pedal" below), and
-`COSIM_ACCEL_LIMIT_MPS2` (not in the reference; unset: its 2.5 m/s^2, C_acc 1) tells any run what its car can
+`COSIM_ACCEL_LIMIT_MPS2` (not in the reference; unset: its 2.5 m/s^2, C_acc 1; the jobs set 2.6) tells any run what its car can
 accelerate at, as the C_acc every run is trained with, within the run's trained range: [1.665, 3.75], or up to 2.5 ×
 `env.accel_scale_random_max` for a run trained with that key ("What throttle the policy's strongest
 request gives" below).
@@ -250,7 +250,7 @@ the gear every tick, while acceleration and steering angle stay the jerk integra
 - **What CARLA 0.9.15's vehicles accelerate at full throttle** (measured 2026-12-11 the same way: a standing start
   with throttle 1.0 and the automatic gearbox over 205 m, the bands above the speed reached there from a set and
   held speed; `accel_sweep.py`, `accel_sweep_table.py` beside the brake scripts). The training's cap is 2.5 m/s² ×
-  C_acc (1.67 to 3.75; 2.5 in the CARLA evaluations), the same at every speed. The 25 cars by speed band (median;
+  C_acc (1.67 to 3.75; in the CARLA evaluations 2.5, since 2026-12-12 2.6), the same at every speed. The 25 cars by speed band (median;
   the Leaderboard 2.0 ego in brackets): 3.7 m/s² at 0 to 5 m/s (3.9), 5.7 at 5 to 10 (6.1), 5.1 at 10 to 15 (6.0),
   3.9 at 15 to 20 (4.2), 3.3 at 20 to 25 (3.4), 2.7 at 25 to 30 (2.7), 2.1 at 30 to 35 (2.3), 1.9 at 35 to 40
   (2.2); the peak over 0.5 s is 7.4 (7.5), 0 to 100 km/h takes 6.8 s (6.6 s; 4.4 to 9.8 s over the cars). Above
@@ -270,6 +270,54 @@ the gear every tick, while acceleration and steering angle stay the jerk integra
   m/s² the policy cannot ask for without a C_acc above its trained range, which the simulator refuses. Braking needs
   no such setting: with `COSIM_BRAKE_LIMIT_MPS2=7` the strongest request gives brake 1.0 in every gear (from
   -6.55 m/s² on), and the car brakes 7 m/s² and more at full pedal at every speed (above).
+  At the default cap of 2.6 m/s² (2026-12-12) the strongest request gives, by the map and, in brackets, as `k_0162_1000`
+  reached it on Town13 (job 15100, at speeds that only one gear covers): gear 1 0.89 at rest (0.88) and 0.68 to 0.71
+  from 2 m/s on, gear 2 0.65 to 0.71 (0.70), gear 3 0.70 to 0.74 (0.71), gear 4 0.79 to 0.83 (0.80), gear 5 0.97 to 0.98
+  (0.97), gear 6 1.0 (1.0); 0.01 to 0.02 more than at 2.5. Full throttle would take a cap of 3.1 at rest and 5.2 to 5.5
+  in gear 1 from 2.6 m/s on, 5.0 to 7.3 in gear 2, 4.9 to 5.1 in gear 3, 3.6 to 4.2 in gear 4 and 2.7 to 2.8 in gear 5.
+  Scripts on `jaeger-home`: `experiments/scratch/throttle_by_gear/` (`pedal_map_throttle.py`, `telemetry_throttle.py`).
+- **A higher cap makes the car slower** (measured 2026-12-12 on the Town13 telemetry, 60 route runs each, the told
+  braking limit 7). Told 2.5 m/s² the policy asks for all of it; told 2.95 and more it stops asking at about 1.5 m/s²,
+  whether its training knew such caps (`k_0162_1000`) or not (`k_0161_1000`):
+
+  | Model, told cap (job) | 0 to 8 m/s, median | fastest tenth | ticks asking above 2.0 m/s² | above 3.0 |
+  |---|---|---|---|---|
+  | `k_0161_1000`, 2.5 (15024) | 3.95 s | 2.80 s | 23.7 % | 0 |
+  | `k_0161_1000`, 3.75 (15027) | 5.50 s | 4.00 s | 1.3 % | 0.64 % |
+  | `k_0162_1000`, 2.5 (15035) | 4.20 s | 2.85 s | 28.0 % | 0.01 % |
+  | `k_0162_1000`, 2.95 (15089) | 5.35 s | 3.55 s | 3.3 % | 0 |
+  | `k_0162_1000`, 6.1 (15032) | 6.00 s | 4.00 s | 2.1 % | 1.03 % |
+
+  At 2.6, 2.7 and 2.9 (jobs 15100, 15098 and 15099) `k_0162_1000` launches in 4.25, 4.20 and 5.45 s (fastest tenth 2.80,
+  2.80 and 3.45), and 26.1, 18.3 and 4.3 % of the ticks ask for more than 2.0 m/s²
+  (`experiments/scratch/throttle_by_gear/launches_by_limit.py` on `jaeger-home`).
+  The launches are those without a touch of the brake; the shares are of the ticks asking for more than 0.2 m/s² at 6
+  to 9.5 m/s, where second gear's gain turns the throttle back into the request (exact against the integrated actions
+  at 2.5). Not the harness: the throttle follows the policy's actions tick by tick, and these go to 0 at 1.5 to 1.7
+  m/s². The likely cause, not proven: the comfort term counts a step above 3.0 m/s². A cap of 2.5 keeps the car below
+  it whatever the policy asks; above it the policy has to keep away itself, and one training step of full jerk adds 1.2
+  m/s² (4 m/s³ over 0.3 s), so from 1.8 on another push would cross it. The highest cap that cannot cross it is 3.0
+  itself: the test is a strict > 3.0f, and 3.0 told gives a cap of exactly 3.0f (2.5f × 1.2f). The measured switch lies
+  just below: on longest6 v2 (`k_0162_1000`, 108 route runs each; launches by their speed alone: from the last tick
+  below 0.3 m/s to 8 m/s without slowing) the policy uses the whole cap up to 2.7, begins to hold back at 2.8 and does
+  so from 2.9 on. It sees the cap only as a smooth input, which fits a switch somewhat before 3.0:
+
+  | Told cap (job) | median | fastest tenth | slowest quarter from | launches under 3.5 s |
+  |---|---|---|---|---|
+  | 2.5 (15034) | 2.95 s | 2.75 s | 3.70 s | 73 % |
+  | 2.6 (15096) | 2.95 s | 2.70 s | 3.90 s | 70 % |
+  | 2.7 (15094) | 2.85 s | 2.60 s | 3.50 s | 73 % |
+  | 2.8 (15097) | 2.90 s | 2.55 s | 4.45 s | 64 % |
+  | 2.9 (15095) | 5.00 s | 2.80 s | 6.95 s | 24 % |
+  | 2.95 (15088) | 4.80 s | 3.20 s | 6.75 s | 15 % |
+  | 6.1 (15031) | 5.55 s | 3.90 s | 7.65 s | 9 % |
+
+  So a higher cap gains at most 0.2 s per launch (2.7 and 2.8, the fastest tenth), and no longest6 score shows it:
+  -3.4 to +2.6 DS against 2.5 at 2.6 to 2.95, with standard errors of 1.7 to 2.6. Nor does one on Town13 (jobs 15100,
+  15098, 15101, 15099 and 15089 at 2.6 to 2.95): route completion 32.7 to 42.4 % and a normalized driving score of 8.5 to
+  10.9, against 37.2 % and 9.7 at 2.5. The jobs' default is 2.6 since then (user; `eval/README.md`, "The goal radius").
+  On trial since 2026-12-12: a cap of 6.1 with an α_comfort of 0 shown (job 15127; 0.05 in every evaluation so far,
+  training draws U(0, 0.1)).
 - **The C_acc range that would cover the ego** (worked out 2026-12-11; `k_0162_1000` trains C_acc up to 3.0 with
   `env.accel_scale_random_max`, `sim/README.md` "The range of the acceleration limit"). Its full throttle by speed band (above) in units of 2.5 m/s²: 1.56 at 0 to 5 m/s, 2.44 at 5 to
   10, 2.40 at 10 to 15, 1.68 at 15 to 20, 1.36 at 20 to 25, 1.08 at 25 to 30, 0.92 at 30 to 35, 0.88 at 35 to 40;
@@ -330,8 +378,8 @@ the gear every tick, while acceleration and steering angle stay the jerk integra
   0.62 m, Town06 1.2 m along x), so every actor would drive that far off CARLA's lane centre. The server fits the
   translation against CARLA's driving waypoints (`driving_waypoints` of the agent's route message) at init (median
   lane residual 0.00 m on Town01-06) and refuses a bin whose lanes do not match the loaded map.
-- **Stop signs** (`COSIM_STOP_SIGN_LANE_LINES`, not in the reference: 0 in the server and on longest6, 1 on Town13
-  validation since 2026-12-11). The agent sends every `traffic.stop` actor's trigger volume, and the server puts a
+- **Stop signs** (`COSIM_STOP_SIGN_LANE_LINES`, not in the reference: 0 in the server, 1 on Town13 validation since
+  2026-12-11 and on longest6 v2 since 2026-12-12). The agent sends every `traffic.stop` actor's trigger volume, and the server puts a
   stop line for each into the shadow env in place of the bin's. The simulator's rule, which the policy learned
   (`sim/drive/drive.h`): a stop sign reads red until the ego has stood still with its box in the zone of the line
   +-1.7 m along the lane, then green; it becomes the ego's sign only while the ego's centre passes within 1.2 half
@@ -363,7 +411,7 @@ the gear every tick, while acceleration and steering angle stay the jerk integra
     smaller towns, whose trigger centres lie up to 1.7 m off the lane (`src/cosim/cosim_bridge.hpp`,
     `carla_stop_sign_lane_lines`). On CARLA's own scoring that earliest standstill counts at all 1,050 Town13 signs
     whose scoring is one stretch of lane (with the reference's line at none), and the 144 standstills of job 14998,
-    moved with the line, would all have counted. Not driven yet.
+    moved with the line, would all have counted. Driven: job 15068 (`eval/README.md`, "Stop lines across the lane").
   - **Left as they are.** 13 of Town13's signs, 3 on the validation routes ((2997.2, 2839.7) on routes 2 and 12,
     (-4647.7, -171.3) on 7 and 17, (-1049.0, 2223.6) on 6 and 16), whose reported box covers less than 0.5 m of the
     lane's centre line: the test's waypoints, 0.5 m apart, meet it only at some places, so it takes the sign up at

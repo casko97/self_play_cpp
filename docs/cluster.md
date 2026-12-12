@@ -165,6 +165,31 @@ approval of exactly this:
   three epochs on one GPU of `rtx-06`), and its evaluations: AlpaSim, longest6 v2 and Town13 at brake 7 with 6.1 m/s²
   (reporting) and at brake 7 alone (no report). Jobs 15029 (check, failed on its own test), 15040 (check with
   `accel_range_fix.patch`), 15030 (run), 15031 to 15035;
+- (user, 2026-12-12, to "I'd start with 2.95" and the question whether to queue longest6 v2 and Town13 with that limit:
+  "Ok start a run with that") the longest6 v2 and the Town13 evaluation of `k_0162_1000` with
+  `COSIM_ACCEL_LIMIT_MPS2=2.95` and `COSIM_BRAKE_LIMIT_MPS2=7`, all seeds, from the tree `accel_range` as the run's
+  others, CPU only, no wandb report: jobs 15088 and 15089. Used up by them;
+- (user, 2026-12-12: "can also run another ablation on top where you put the goal radius to 2 meters? Want to see if
+  this improves Route completion") the same two evaluations with the goal radius at 2 m instead of 10, from the scratch
+  tree `experiments/scratch/trees/accel_goal2` (the tree `accel_range` with
+  `experiments/scratch/accel_goal2/accel_goal2.patch`), no wandb report: jobs 15091 (Town13) and 15092 (longest6 v2).
+  Used up by them;
+- (user, 2026-12-12: "Try to do some runs to tune this. How 2.6, 2.7, 2.8, 2.9 Also for the goal radius try to find the
+  optimal radius (3,4,5,6,7,8,9). Do this independently of each other. Queue all runs since the computer might be turned
+  off") longest6 v2 and Town13 of `k_0162_1000` at brake 7 for each of the 4 caps (tree `accel_range`, jobs 15094 to
+  15101) and the 7 radii (tree `goal_radius`: `accel_range` with `experiments/scratch/sweep_0162/goal_radius.patch`,
+  jobs 15103 to 15116), all seeds, CPU only, `dev`, no wandb report, and a summary job on one CPU in `low` (15117);
+  the Town13 jobs among them with 468 GB each, so that two fit on a node (section 9.3). Used up by them;
+- (user, 2026-12-12, to those sweeps: "Ok so lets queue a run that combines the best config. Use 5m radius, limit of 2.6
+  and the stop sign fix.", and "Also put the same values on longest6 than on Town 13.") Town13 and longest6 v2 of
+  `k_0162_1000` at brake 7 with a goal radius of 5 m, a cap of 2.6 m/s² and stop lines across the lanes, all seeds, from
+  the tree `goal_radius_head` (the clone's `36a7749` with `goal_radius.patch`), CPU only, `dev`, no wandb report: jobs
+  15125 (468 GB) and 15126. Used up by them;
+- (user, 2026-12-12, to why the policy holds back under a high acceleration cap: "Try a run with comfort 0 and the highest
+  value you tested.", "eval run I mean") one Town13 validation of `k_0162_1000` at brake 7 and 6.1 m/s² with the policy told
+  a comfort weight of 0 instead of 0.05, goal radius 5 m and stop lines across the lanes, all seeds, from the scratch tree
+  `comfort0` (`goal_radius_head` with `experiments/scratch/comfort0/comfort0.patch`), CPU only, `dev`, 468 GB, no wandb
+  report: job 15127. Used up by it;
 - requests to the wandb server that create or update this trainer's runs in the projects `self_play_cpp` and
   `self_play_cpp_scratch` of the team `bern_jaeger-ke-sai`. No model upload, no deletion, no other project.
 
@@ -246,6 +271,16 @@ Once, for one benchmark (2026-11-24): a CPU-only job on another node with free C
   beside another user's job of 900 GB 37 GB are left, whatever `sinfo`'s free memory says (2026-12-11). Where `dev`
   plans a node for the jobs queued before, a small `dev` job waits for them all (job 15045, 32 CPUs and 100 GB:
   2026-12-13 at the earliest), while `low` starts it in their gap and requeues it when one of them needs the room.
+  Two Town13 validations at their 480 GB do not fit on one node either; at 468 GB they do, 39 route runs at a time each
+  instead of 40 (`sbatch --mem=468G`; a queued job: `scontrol update JobId=<job> MinMemoryNode=479232`). **`dev` jobs
+  that fill the nodes cost our own `low` job its place too:** another user's `dev` job of 160 GB then requeued job 15068
+  after 48 min (2026-12-12), because our `dev` jobs had filled both nodes that still had memory free.
+- **A CARLA server can hang without dying, and the job does not notice** (job 15100, 2026-12-12): at 100 % of a core it
+  answered nothing from 19:56 on, the evaluator waited 300 s for each actor it then destroyed, and the job would have
+  stood there until its time limit with 59 of 60 route runs done. `run_route` drives a route again only when the
+  server's process ends, so end that one (its `-carla-rpc-port` is the port base + 50 x the worker):
+  `srun --jobid=<job> --overlap --ntasks=1 --mem=0 kill -9 <pid of CarlaUE4-Linux-Shipping>`. Signs: a job far over the
+  others' time, `timing.csv` a line short, "failed to destroy actor" in the route run's `evaluator_attempt1.log`.
 - CPUs on the 7-GPU nodes: ask for 68 per rank so that the ranks on NUMA node 0 get about 60.
 - `#SBATCH --exclusive` in an evaluation script cannot be taken back by any option; for a try-out on part of a node
   use `sbatch <options> --wrap="bash scripts/kesai/<script>"`. The wrapped line runs under dash: no `source`.

@@ -107,14 +107,13 @@
 #                              travel heading at every speed, which turns against the steer while the ego backs up. A
 #                              value that is not the benchmark's default names the results folder: _slipforward
 #                              (longest6 with 1), _slipalways (town13_val with 0). run_info.txt: slip_forward_only
-#   COSIM_STOP_SIGN_LANE_LINES (longest6: 0; town13_val: 1)
+#   COSIM_STOP_SIGN_LANE_LINES (1; longest6 had 0 until 2026-12-12)
 #                              1 = a stop sign's line spans its driving lane, as the training maps' lines do, and lies
 #                              0.3 m past its trigger volume's centre (Town13), so that a stop the policy makes is one
 #                              the leaderboard counts (src/cosim/cosim_bridge.hpp; not in the reference); 0 = the line
 #                              is as wide as the trigger volume CARLA 0.9.15 reports, which it turns with the road's
-#                              direction: 0.02 to 3.4 m on Town13 (eval/cosim/README.md, "Stop signs"). A value that is
-#                              not the benchmark's default names the results folder: _stoplineslane (longest6 with 1),
-#                              _stoplinestrigger (town13_val with 0). run_info.txt: stop_sign_lane_lines
+#                              direction: 0.02 to 3.4 m on Town13 (eval/cosim/README.md, "Stop signs"); the results
+#                              folder's name then gets _stoplinestrigger. run_info.txt: stop_sign_lane_lines
 #   COSIM_PERCEIVED_SIZE_MARGIN_M (longest6: unset; town13_val: 0)
 #                              metres added on each side to the length and the width of the ego's own box in its
 #                              observation; unset or empty: the server's, the reference's 0.2 (its COSIM_EVAL_OVERRIDES;
@@ -133,14 +132,20 @@
 #                              within [5, that value]: the policy server refuses the rest before a CARLA server
 #                              starts. Set, the results folder's name gets _brake<value>. run_info.txt:
 #                              brake_limit_mps2 (empty: unset)
-#   COSIM_ACCEL_LIMIT_MPS2 (unset)
+#   COSIM_ACCEL_LIMIT_MPS2 (2.6; the reference's 2.5 until 2026-12-12)
 #                              the ego's positive acceleration cap in m/s^2 that the shadow env allows and the policy
 #                              is told, as the conditioning coefficient C_acc = value / 2.5 that every run is trained
-#                              with (drawn from [0.666, 1.5]); unset: C_acc 1, the reference's 2.5 m/s^2 (not in the
-#                              reference; src/cosim/README.md). Within the run's trained range, [1.665, 3.75] or up to
-#                              2.5 x env.accel_scale_random_max for a run trained with that key: the policy server refuses the
-#                              rest before a CARLA server starts. Set, the results folder's name gets _accel<value>.
-#                              run_info.txt: accel_limit_mps2 (empty: unset)
+#                              with (drawn from [0.666, 1.5]; the reference evaluates at C_acc 1; src/cosim/README.md).
+#                              Within the run's trained range, [1.665, 3.75] or up to 2.5 x env.accel_scale_random_max for
+#                              a run trained with that key: the policy server refuses the rest before a CARLA server
+#                              starts. Another value than the default names the results folder: _accel<value>.
+#                              run_info.txt: accel_limit_mps2
+#   COSIM_GOAL_RADIUS_M (5; the reference's 10 until 2026-12-12)
+#                              the distance in m at which the ego's goal counts as reached, told to the policy (not in
+#                              the reference; src/cosim/README.md). At the reference's 10 a goal is reached from the lane
+#                              beside the route's. Within the [2, 12] every run draws it from: the policy server refuses
+#                              the rest before a CARLA server starts. Another value than the default names the results
+#                              folder: _goalradius<value>. run_info.txt: goal_radius_m
 #   COSIM_STATIC_PROPS (longest6: 0; town13_val: 1)
 #                              1 = the agent also sends the static props on a driving lane (a construction site's
 #                              warning sign and cones) as standing partners (not in the reference; cosim/carla_agent.py).
@@ -186,19 +191,28 @@ SCENARIOS=${SCENARIOS:-1}
 # DEFAULT_ZERO_PARTNER_STOPPED_TIME: its COSIM_ZERO_PARTNER_STOPPED_TIME when the caller sets none (empty: the
 # server's own default, 1). DEFAULT_STATIC_PROPS, DEFAULT_PARKED_CARS, DEFAULT_PEDAL_REVERSE,
 # DEFAULT_SLIP_FORWARD_ONLY: its COSIM_STATIC_PROPS, COSIM_PARKED_CARS, COSIM_PEDAL_REVERSE and COSIM_SLIP_FORWARD_ONLY
-# when the caller sets none; DEFAULT_STOP_SIGN_LANE_LINES likewise. DEFAULT_PERCEIVED_SIZE_MARGIN_M,
-# DEFAULT_STANDSTILL_JERK_DEADBAND_MPS3: its
+# when the caller sets none. DEFAULT_PERCEIVED_SIZE_MARGIN_M, DEFAULT_STANDSTILL_JERK_DEADBAND_MPS3: its
 # COSIM_PERCEIVED_SIZE_MARGIN_M and COSIM_STANDSTILL_JERK_DEADBAND_MPS3 when the caller sets none (empty: the server's,
-# the reference's 0.2 m and 1.5 m/s^3).
+# the reference's 0.2 m and 1.5 m/s^3). The same on both benchmarks: DEFAULT_STOP_SIGN_LANE_LINES,
+# DEFAULT_ACCEL_LIMIT_MPS2 and DEFAULT_GOAL_RADIUS_M, for COSIM_STOP_SIGN_LANE_LINES, COSIM_ACCEL_LIMIT_MPS2 and
+# COSIM_GOAL_RADIUS_M.
 REQUIRED_TOWN_BIN=
 DEFAULT_ZERO_PARTNER_STOPPED_TIME=
 DEFAULT_STATIC_PROPS=0
 DEFAULT_PARKED_CARS=0
 DEFAULT_PEDAL_REVERSE=0
 DEFAULT_SLIP_FORWARD_ONLY=0
-DEFAULT_STOP_SIGN_LANE_LINES=0
 DEFAULT_PERCEIVED_SIZE_MARGIN_M=
 DEFAULT_STANDSTILL_JERK_DEADBAND_MPS3=
+# user, 2026-12-11: "In the town 13 evaluations the model still gets stop sign infractions. This is likely due to stop
+# signs not being correctly put into the map of the policy. Fix it." CARLA reports Town13's stop sign trigger volumes
+# turned by the road's direction, so the reference's lines were 0.02 to 3.4 m wide; on those of 0.15 and 0.21 m the ego
+# ran the sign in all 8 passes of job 14998. And 2026-12-12, after the sweeps of the goal radius and the acceleration cap
+# with k_0162_1000 (eval/README.md, "The goal radius"): "Use 5m radius, limit of 2.6 and the stop sign fix. Also make
+# those the default values.", "Also put the same values on longest6 than on Town 13."
+DEFAULT_STOP_SIGN_LANE_LINES=1
+DEFAULT_ACCEL_LIMIT_MPS2=2.6
+DEFAULT_GOAL_RADIUS_M=5
 case "$BENCHMARK" in
     longest6)
         BENCHMARK_TAG=longest6_v2
@@ -227,11 +241,6 @@ case "$BENCHMARK" in
         # user, 2026-12-11, on the heading the policy is shown while it backs up, which turned against its steer:
         # "Can you fix it?"
         DEFAULT_SLIP_FORWARD_ONLY=1
-        # user, 2026-12-11: "In the town 13 evaluations the model still gets stop sign infractions. This is likely due
-        # to stop signs not being correctly put into the map of the policy. Fix it." CARLA reports Town13's stop sign
-        # trigger volumes turned by the road's direction, so the reference's lines were 0.02 to 3.4 m wide; on those of
-        # 0.15 and 0.21 m the ego ran the sign in all 8 passes of job 14998
-        DEFAULT_STOP_SIGN_LANE_LINES=1
         # user, 2026-12-11, after the one-seed run with both at 0 (job 15017: no run ended "blocked", against 6 with the
         # reference's values in job 15018): "i have seen the agent now solve some scenarios that required tight
         # maneuvering. I want to keep this setting as default for now"
@@ -298,10 +307,15 @@ if [ -n "${COSIM_BRAKE_LIMIT_MPS2:-}" ] && { ! [[ "$COSIM_BRAKE_LIMIT_MPS2" =~ ^
     echo "COSIM_BRAKE_LIMIT_MPS2=\"$COSIM_BRAKE_LIMIT_MPS2\" must be a positive number of m/s^2 (unset: the reference's 5)"
     exit 1
 fi
-# no default: unset or empty is the reference's C_acc 1; the server checks a set value against the trained C_acc range
-if [ -n "${COSIM_ACCEL_LIMIT_MPS2:-}" ] && { ! [[ "$COSIM_ACCEL_LIMIT_MPS2" =~ ^[0-9]+([.][0-9]+)?$ ]] \
-        || [[ "$COSIM_ACCEL_LIMIT_MPS2" =~ ^0+([.]0+)?$ ]]; }; then
-    echo "COSIM_ACCEL_LIMIT_MPS2=\"$COSIM_ACCEL_LIMIT_MPS2\" must be a positive number of m/s^2 (unset: the reference's 2.5)"
+# the server checks both against the run's trained ranges
+COSIM_ACCEL_LIMIT_MPS2=${COSIM_ACCEL_LIMIT_MPS2:-$DEFAULT_ACCEL_LIMIT_MPS2}
+if ! [[ "$COSIM_ACCEL_LIMIT_MPS2" =~ ^[0-9]+([.][0-9]+)?$ ]] || [[ "$COSIM_ACCEL_LIMIT_MPS2" =~ ^0+([.]0+)?$ ]]; then
+    echo "COSIM_ACCEL_LIMIT_MPS2=\"$COSIM_ACCEL_LIMIT_MPS2\" must be a positive number of m/s^2 (unset: $DEFAULT_ACCEL_LIMIT_MPS2)"
+    exit 1
+fi
+COSIM_GOAL_RADIUS_M=${COSIM_GOAL_RADIUS_M:-$DEFAULT_GOAL_RADIUS_M}
+if ! [[ "$COSIM_GOAL_RADIUS_M" =~ ^[0-9]+([.][0-9]+)?$ ]] || [[ "$COSIM_GOAL_RADIUS_M" =~ ^0+([.]0+)?$ ]]; then
+    echo "COSIM_GOAL_RADIUS_M=\"$COSIM_GOAL_RADIUS_M\" must be a positive number of metres (unset: $DEFAULT_GOAL_RADIUS_M)"
     exit 1
 fi
 OBS_HTML=${OBS_HTML:-1}   # 1|failures: replay pages of the failed route runs; all: every route run; 0: none
@@ -382,14 +396,15 @@ TAG=$TAG${COSIM_VRU_SIZE_PAD_M+_vrupad$COSIM_VRU_SIZE_PAD_M}${COSIM_OBS_SLOTS_PA
 [ "$COSIM_PEDAL_REVERSE" = "$DEFAULT_PEDAL_REVERSE" ] || TAG=${TAG}_$([ "$COSIM_PEDAL_REVERSE" = "1" ] || echo no)reverse
 [ "$COSIM_SLIP_FORWARD_ONLY" = "$DEFAULT_SLIP_FORWARD_ONLY" ] \
     || TAG=${TAG}_slip$([ "$COSIM_SLIP_FORWARD_ONLY" = "1" ] && echo forward || echo always)
-[ "$COSIM_STOP_SIGN_LANE_LINES" = "$DEFAULT_STOP_SIGN_LANE_LINES" ] \
-    || TAG=${TAG}_stoplines$([ "$COSIM_STOP_SIGN_LANE_LINES" = "1" ] && echo lane || echo trigger)
+[ "$COSIM_STOP_SIGN_LANE_LINES" = "$DEFAULT_STOP_SIGN_LANE_LINES" ] || TAG=${TAG}_stoplinestrigger
 [[ "$COSIM_TWO_WHEELER_SIZE_PAD_M" =~ ^0+([.]0+)?$ ]] || TAG=${TAG}_twowheelerpad$COSIM_TWO_WHEELER_SIZE_PAD_M
 [ "${COSIM_PERCEIVED_SIZE_MARGIN_M:-}" = "$DEFAULT_PERCEIVED_SIZE_MARGIN_M" ] \
     || TAG=${TAG}_sizemargin${COSIM_PERCEIVED_SIZE_MARGIN_M:-}
 [ "${COSIM_STANDSTILL_JERK_DEADBAND_MPS3:-}" = "$DEFAULT_STANDSTILL_JERK_DEADBAND_MPS3" ] \
     || TAG=${TAG}_deadband${COSIM_STANDSTILL_JERK_DEADBAND_MPS3:-}
-TAG=$TAG${COSIM_BRAKE_LIMIT_MPS2:+_brake$COSIM_BRAKE_LIMIT_MPS2}${COSIM_ACCEL_LIMIT_MPS2:+_accel$COSIM_ACCEL_LIMIT_MPS2}
+TAG=$TAG${COSIM_BRAKE_LIMIT_MPS2:+_brake$COSIM_BRAKE_LIMIT_MPS2}
+[ "$COSIM_ACCEL_LIMIT_MPS2" = "$DEFAULT_ACCEL_LIMIT_MPS2" ] || TAG=${TAG}_accel$COSIM_ACCEL_LIMIT_MPS2
+[ "$COSIM_GOAL_RADIUS_M" = "$DEFAULT_GOAL_RADIUS_M" ] || TAG=${TAG}_goalradius$COSIM_GOAL_RADIUS_M
 [ "$COSIM_STATIC_PROPS" = "$DEFAULT_STATIC_PROPS" ] || TAG=${TAG}_$([ "$COSIM_STATIC_PROPS" = "1" ] || echo no)staticprops
 [ "$COSIM_PARKED_CARS" = "$DEFAULT_PARKED_CARS" ] || TAG=${TAG}_$([ "$COSIM_PARKED_CARS" = "1" ] || echo no)parkedcars
 [ "$COSIM_OPEN_DOORS" = "0" ] && TAG=${TAG}_nodoors

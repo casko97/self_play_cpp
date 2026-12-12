@@ -156,6 +156,16 @@ std::expected<CosimSettings, std::string> cosim_settings_from_environment(const 
         }
         settings.accel_limit_mps2 = *value;
     }
+    // not in the reference: unset or empty is its 10 m (cosim_carla_env_setup checks the trained range)
+    if (const std::string radius = environment("COSIM_GOAL_RADIUS_M").value_or(""); !radius.empty()) {
+        auto value = python_float(radius);
+        if (!value) return std::unexpected(std::format("COSIM_GOAL_RADIUS_M: {}", value.error()));
+        if (!(std::isfinite(*value) && *value > 0.0)) {
+            return std::unexpected(
+                std::format("COSIM_GOAL_RADIUS_M must be a positive number of metres, got '{}'", radius));
+        }
+        settings.goal_radius_m = *value;
+    }
     auto pad = python_float(environment("COSIM_VRU_SIZE_PAD_M").value_or("0.8"));
     if (!pad) return std::unexpected(std::format("COSIM_VRU_SIZE_PAD_M: {}", pad.error()));
     if (!(*pad >= 0.0)) return std::unexpected(std::format("COSIM_VRU_SIZE_PAD_M must be >= 0, got {}", *pad));
@@ -254,6 +264,7 @@ std::expected<std::unique_ptr<ShadowEgo>, std::string> ShadowEgo::create(const s
                              .obs_slots_partners_n = settings.obs_slots_partners_n,
                              .brake_limit_mps2 = settings.brake_limit_mps2,
                              .accel_limit_mps2 = settings.accel_limit_mps2,
+                             .goal_radius_m = settings.goal_radius_m,
                              .perceived_size_margin_m = settings.perceived_size_margin_m,
                              .standstill_jerk_deadband_mps3 = settings.standstill_jerk_deadband_mps3};
     if (auto checked = cosim_carla_env_setup(shadow->run_config_, check); !checked) {
@@ -290,6 +301,7 @@ std::expected<void, std::string> ShadowEgo::init_route(const CosimRoute &route) 
                                                                            settings_.obs_slots_partners_n,
                                                                        .brake_limit_mps2 = settings_.brake_limit_mps2,
                                                                        .accel_limit_mps2 = settings_.accel_limit_mps2,
+                                                                       .goal_radius_m = settings_.goal_radius_m,
                                                                        .perceived_size_margin_m =
                                                                            settings_.perceived_size_margin_m,
                                                                        .standstill_jerk_deadband_mps3 =
@@ -508,6 +520,11 @@ std::expected<void, std::string> ShadowEgo::init_route(const CosimRoute &route) 
                      "policy as C_acc {}",
                      python_float_repr(*settings_.accel_limit_mps2),
                      python_float_repr(env_setup_.cosim.conditioning_accel_scale));
+    }
+    if (settings_.goal_radius_m) {
+        std::println("[opengigaflow_agent] goal_radius_m={}: a goal counts as reached at this distance, told to the "
+                     "policy (the reference: 10)",
+                     python_float_repr(env.goal_radius));
     }
     std::fflush(stdout);
     initialized_ = true;

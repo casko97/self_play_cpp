@@ -709,6 +709,8 @@ TEST_CASE(the_cosim_constants_are_the_bindings) {
     CHECK_EQ(constants.max_backward_speed, -2.0);        // MAX_BACKWARD_SPEED
     CHECK_EQ(constants.agent_stopped_speed_threshold, static_cast<double>(0.2f));
     CHECK(constants.steering_limit > 0.0);
+    CHECK_EQ(constants.goal_radius_min, 2.0);  // REWARD_BOUNDS[REWARD_COEF_GOAL_RADIUS]
+    CHECK_EQ(constants.goal_radius_max, 12.0);
     CHECK_EQ(constants.accel_scale_min, static_cast<double>(0.666f));  // REWARD_BOUNDS[REWARD_COEF_ACC]
     CHECK_EQ(constants.accel_scale_max, 1.5);
     CHECK_EQ(constants.stop_sign_trigger_half_depth_m, static_cast<double>(1.7f));  // STOP_SIGN_TRIGGER_HALF_DEPTH_M

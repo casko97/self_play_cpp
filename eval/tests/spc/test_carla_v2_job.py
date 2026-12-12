@@ -21,7 +21,7 @@ NOT_INHERITED = {
     "PORT_LOCK_DIR", "BIND_FAILS", "COSIM_ZERO_PARTNER_STOPPED_TIME", "COSIM_OPEN_DOORS", "COSIM_PARKED_CARS",
     "COSIM_OBS_HTML_COMPACT", "COSIM_OBS_HTML_MAX_STEPS", "COSIM_OBS_HTML_MAX_PARTS", "COSIM_PEDAL_REVERSE",
     "COSIM_SLIP_FORWARD_ONLY", "COSIM_STOP_SIGN_LANE_LINES", "COSIM_BRAKE_LIMIT_MPS2", "COSIM_ACCEL_LIMIT_MPS2",
-    "COSIM_TWO_WHEELER_SIZE_PAD_M",
+    "COSIM_GOAL_RADIUS_M", "COSIM_TWO_WHEELER_SIZE_PAD_M",
     "COSIM_VRU_SIZE_PAD_M",
     "COSIM_PERCEIVED_SIZE_MARGIN_M", "COSIM_STANDSTILL_JERK_DEADBAND_MPS3",
 }
@@ -182,6 +182,7 @@ def carla_v2_job(tmp_path):
         "            f\"stop_lines={os.environ.get('COSIM_STOP_SIGN_LANE_LINES', '<unset>')}|\"\n"
         "            f\"brake={os.environ.get('COSIM_BRAKE_LIMIT_MPS2', '<unset>')}|\"\n"
         "            f\"accel={os.environ.get('COSIM_ACCEL_LIMIT_MPS2', '<unset>')}|\"\n"
+        "            f\"radius={os.environ.get('COSIM_GOAL_RADIUS_M', '<unset>')}|\"\n"
         "            f\"two_wheeler_pad={os.environ.get('COSIM_TWO_WHEELER_SIZE_PAD_M', '<unset>')}|\"\n"
         "            f\"size_margin={os.environ.get('COSIM_PERCEIVED_SIZE_MARGIN_M', '<unset>')}|\"\n"
         "            f\"deadband={os.environ.get('COSIM_STANDSTILL_JERK_DEADBAND_MPS3', '<unset>')}|\"\n"
@@ -221,6 +222,7 @@ def carla_v2_job(tmp_path):
         'echo "stop_sign_lane_lines ${COSIM_STOP_SIGN_LANE_LINES-0}"\n'
         'echo "brake_limit_mps2 ${COSIM_BRAKE_LIMIT_MPS2-}"\n'
         'echo "accel_limit_mps2 ${COSIM_ACCEL_LIMIT_MPS2-}"\n'
+        'echo "goal_radius_m ${COSIM_GOAL_RADIUS_M-10}"\n'
         'echo "two_wheeler_size_pad_m ${COSIM_TWO_WHEELER_SIZE_PAD_M-0}"\n'
         'echo "perceived_size_margin_m ${COSIM_PERCEIVED_SIZE_MARGIN_M-0.2}"\n'
         'echo "standstill_jerk_deadband_mps3 ${COSIM_STANDSTILL_JERK_DEADBAND_MPS3-1.5}"\n',
@@ -811,22 +813,21 @@ def test_the_slip_is_forward_only_on_town13_val_and_at_every_speed_on_longest6(
 @pytest.mark.parametrize(
     "benchmark, folder, setting, expected, tag",
     [
-        ("town13_val", "carla_town13_val", None, "1", None),  # the benchmark's own default: lines across the lane
+        ("town13_val", "carla_town13_val", None, "1", None),  # the default: lines across the lane
         ("town13_val", "carla_town13_val", "1", "1", None),
         ("town13_val", "carla_town13_val", "0", "0", "_stoplinestrigger_"),
-        ("longest6", "carla_longest6_v2", None, "0", None),  # as every longest6 result so far
-        ("longest6", "carla_longest6_v2", "0", "0", None),
-        ("longest6", "carla_longest6_v2", "1", "1", "_stoplineslane_"),
+        ("longest6", "carla_longest6_v2", None, "1", None),  # since 2026-12-12 as on town13_val
+        ("longest6", "carla_longest6_v2", "0", "0", "_stoplinestrigger_"),
     ],
 )
-def test_stop_sign_lines_span_their_lanes_on_town13_val_and_are_the_trigger_volumes_on_longest6(
+def test_stop_sign_lines_span_their_lanes_unless_the_caller_takes_the_trigger_volumes(
     carla_v2_job, benchmark, folder, setting, expected, tag
 ):
     """COSIM_STOP_SIGN_LANE_LINES (the policy server's option: a stop sign's line spans its lane where the leaderboard
     counts the stop; user, 2026-12-11: "In the town 13 evaluations the model still gets stop sign infractions. This is
-    likely due to stop signs not being correctly put into the map of the policy. Fix it.") reaches every evaluator as
-    0 or 1, run_info.txt has the value the server reads, and a results folder of a run that differs from its
-    benchmark's default says so in its name."""
+    likely due to stop signs not being correctly put into the map of the policy. Fix it.", and 2026-12-12: "Also put the
+    same values on longest6 than on Town 13.") reaches every evaluator as 0 or 1, run_info.txt has the value the server
+    reads, and the results folder of a run with 0 says so in its name."""
     settings = {} if setting is None else {"COSIM_STOP_SIGN_LANE_LINES": setting}
     res = run_v2(carla_v2_job, BENCHMARK=benchmark, SEEDS="0", **settings)
     assert res.returncode == 0, res.stdout + res.stderr
@@ -1008,22 +1009,26 @@ def test_a_braking_limit_that_is_not_a_positive_number_is_refused(carla_v2_job, 
     assert not carla_v2_job["server_starts"].exists()
 
 
-@pytest.mark.parametrize("benchmark, folder", [("town13_val", "carla_town13_val"), ("longest6", "carla_longest6_v2")])
 @pytest.mark.parametrize(
-    "setting, reaches_server, tag",
+    "benchmark, folder, setting, reaches_server, tag",
     [
-        (None, "<unset>", None),  # no default: the reference's C_acc 1 (2.5 m/s^2), as every result so far
-        ("", "", None),  # empty text is unset
-        ("3.75", "3.75", "_accel3.75_"),
+        ("town13_val", "carla_town13_val", None, "2.6", None),  # the default
+        ("town13_val", "carla_town13_val", "", "2.6", None),  # empty text is unset
+        ("town13_val", "carla_town13_val", "2.6", "2.6", None),
+        ("town13_val", "carla_town13_val", "2.5", "2.5", "_accel2.5_"),  # the reference's, as before 2026-12-12
+        ("town13_val", "carla_town13_val", "3.75", "3.75", "_accel3.75_"),
+        ("longest6", "carla_longest6_v2", None, "2.6", None),
+        ("longest6", "carla_longest6_v2", "2.5", "2.5", "_accel2.5_"),
     ],
 )
 def test_an_acceleration_cap_reaches_the_server_and_names_the_results_folder(
     carla_v2_job, benchmark, folder, setting, reaches_server, tag
 ):
     """COSIM_ACCEL_LIMIT_MPS2 (the policy server's option, not in the reference: the ego's positive acceleration cap
-    that the policy is told as C_acc) reaches every evaluator, and with it the server the agent starts, as the caller
-    set it; unset stays unset. run_info.txt has the value the server reads (empty: C_acc 1), and a results folder of
-    a run with a cap says so in its name, after the braking limit's tag."""
+    that the policy is told as C_acc) reaches every evaluator, and with it the server the agent starts, as 2.6 when the
+    caller sets none (user, 2026-12-12: "Also make those the default values.", "Also put the same values on longest6 than
+    on Town 13."). run_info.txt has the value the server reads, and the results folder of a run with another cap says so
+    in its name, after the braking limit's tag."""
     settings = {} if setting is None else {"COSIM_ACCEL_LIMIT_MPS2": setting}
     res = run_v2(carla_v2_job, BENCHMARK=benchmark, SEEDS="0", **settings)
     assert res.returncode == 0, res.stdout + res.stderr
@@ -1033,8 +1038,7 @@ def test_an_acceleration_cap_reaches_the_server_and_names_the_results_folder(
         assert "_accel" not in out_dirs[0].name
     else:
         assert tag in out_dirs[0].name
-    in_run_info = setting or ""
-    assert f"accel_limit_mps2 {in_run_info}" in (out_dirs[0] / "run_info.txt").read_text().splitlines()
+    assert f"accel_limit_mps2 {reaches_server}" in (out_dirs[0] / "run_info.txt").read_text().splitlines()
     calls = carla_v2_job["evaluator_calls"].read_text().splitlines()
     assert calls
     for call in calls:
@@ -1057,5 +1061,52 @@ def test_an_acceleration_cap_that_is_not_a_positive_number_is_refused(carla_v2_j
     res = run_v2(carla_v2_job, BENCHMARK="town13_val", SEEDS="0", COSIM_ACCEL_LIMIT_MPS2=value)
     assert res.returncode != 0
     assert f'COSIM_ACCEL_LIMIT_MPS2="{value}" must be a positive number of m/s^2' in res.stdout + res.stderr
+    assert list((carla_v2_job["run_dir"] / "eval").glob("carla_*")) == []
+    assert not carla_v2_job["server_starts"].exists()
+
+
+@pytest.mark.parametrize(
+    "benchmark, folder, setting, reaches_server, tag",
+    [
+        ("town13_val", "carla_town13_val", None, "5", None),  # the default
+        ("town13_val", "carla_town13_val", "", "5", None),  # empty text is unset
+        ("town13_val", "carla_town13_val", "5", "5", None),
+        ("town13_val", "carla_town13_val", "10", "10", "_goalradius10_"),  # the reference's, as before 2026-12-12
+        ("town13_val", "carla_town13_val", "4.5", "4.5", "_goalradius4.5_"),
+        ("longest6", "carla_longest6_v2", None, "5", None),
+        ("longest6", "carla_longest6_v2", "10", "10", "_goalradius10_"),
+    ],
+)
+def test_a_goal_radius_reaches_the_server_and_names_the_results_folder(
+    carla_v2_job, benchmark, folder, setting, reaches_server, tag
+):
+    """COSIM_GOAL_RADIUS_M (the policy server's option, not in the reference: the distance at which a goal counts as
+    reached, which the policy is told) reaches every evaluator, and with it the server the agent starts, as 5 when the
+    caller sets none (user, 2026-12-12: "Also make those the default values.", "Also put the same values on longest6 than
+    on Town 13."). run_info.txt has the radius driven with, and the results folder of a run with another radius says so
+    in its name."""
+    settings = {} if setting is None else {"COSIM_GOAL_RADIUS_M": setting}
+    res = run_v2(carla_v2_job, BENCHMARK=benchmark, SEEDS="0", **settings)
+    assert res.returncode == 0, res.stdout + res.stderr
+    out_dirs = list((carla_v2_job["run_dir"] / "eval").glob(f"{folder}_*_8888"))
+    assert len(out_dirs) == 1
+    if tag is None:
+        assert "_goalradius" not in out_dirs[0].name
+    else:
+        assert tag in out_dirs[0].name
+    assert f"goal_radius_m {reaches_server}" in (out_dirs[0] / "run_info.txt").read_text().splitlines()
+    calls = carla_v2_job["evaluator_calls"].read_text().splitlines()
+    assert calls
+    for call in calls:
+        assert call_fields(call)["radius"] == reaches_server, call
+
+
+@pytest.mark.parametrize("value", ["abc", "0", "0.0", "-1", "4,5", "1e1"])
+def test_a_goal_radius_that_is_not_a_positive_number_is_refused(carla_v2_job, value):
+    """A value that is not a positive decimal number stops the job before a results folder or a CARLA server exists
+    (the policy server refuses a positive one outside the trained [2, 12] m itself, through --print-settings)."""
+    res = run_v2(carla_v2_job, BENCHMARK="town13_val", SEEDS="0", COSIM_GOAL_RADIUS_M=value)
+    assert res.returncode != 0
+    assert f'COSIM_GOAL_RADIUS_M="{value}" must be a positive number of metres' in res.stdout + res.stderr
     assert list((carla_v2_job["run_dir"] / "eval").glob("carla_*")) == []
     assert not carla_v2_job["server_starts"].exists()

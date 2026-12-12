@@ -96,6 +96,7 @@ int main(int argc, char **argv) {
             {"COSIM_STOP_SIGN_LANE_LINES", "0"},  // ours; 0: the reference's lines as wide as the trigger volumes
             {"COSIM_BRAKE_LIMIT_MPS2", ""},      // ours; empty: the reference's 5 m/s^2
             {"COSIM_ACCEL_LIMIT_MPS2", ""},      // ours; empty: the reference's C_acc 1, 2.5 m/s^2
+            {"COSIM_GOAL_RADIUS_M", "10"},       // ours; unset: the reference's (cosim_env.cpp kCleanEvalOverrides)
             {"COSIM_TWO_WHEELER_SIZE_PAD_M", "0"},  // ours; the reference pads a two-wheeler as a walker (0.8)
             // ours; unset: the reference's (cosim_env.hpp)
             {"COSIM_PERCEIVED_SIZE_MARGIN_M", std::format("{:g}", spc::kCosimPerceivedSizeMarginM)},

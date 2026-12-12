@@ -142,7 +142,9 @@ same file as in its `custom_leaderboard` and in carla_garage): 20 routes on Town
 scenarios each, 1,786 in all; routes 10 to 19 drive the waypoints of routes 0 to 9 with other scenarios. Not in the
 reference. It is the longest6 v2 job with `BENCHMARK=town13_val`: the same evaluator, agent, policy server, result
 table and replay pages, and the headline number is the mean driving score over the route runs
-(`final_eval/town13_val_DS`).
+(`final_eval/town13_val_DS`). `results.csv` has the normalized driving score beside it ("Avg. Normalized DS"): route
+completion times the penalties with the infractions per km as exponents, so that it does not fall with the distance
+driven (user, 2026-12-12: "more robust to the exponential nature of collisions").
 
 - **Run it:** `RUN_DIR=<absolute run directory> bash scripts/kesai/submit_eval.sh 8_eval_town13_val.sh` asks for 160
   CPUs and 480 GB of `dev` for 4 hours at most, no GPU and not the whole node (user, 2026-12-11: "So update it for
@@ -266,16 +268,18 @@ table and replay pages, and the headline number is the mean driving score over t
   ticks (the car itself on 0.1 %). With the setting the slip is added only forwards, faded in up to 0.5 m/s
   (`cosim/README.md`, "The reverse gear"). `run_info.txt` has the line `slip_forward_only 1`; the results folder's
   name gets `_slipalways` here for 0 and `_slipforward` on longest6 for 1.
-- **Stop lines across the lane: `COSIM_STOP_SIGN_LANE_LINES`, on by default on Town13** (user, 2026-12-11: "In the
+- **Stop lines across the lane: `COSIM_STOP_SIGN_LANE_LINES`, on by default** (user, 2026-12-11: "In the
   town 13 evaluations the model still gets stop sign infractions. This is likely due to stop signs not being correctly
-  put into the map of the policy. Fix it."; 0 on longest6 and in the server). CARLA 0.9.15 reports Town13's stop
+  put into the map of the policy. Fix it."; on longest6 since 2026-12-12; 0 in the server). CARLA 0.9.15 reports Town13's stop
   sign trigger volumes turned by the road's direction, so the reference's lines were 0.02 to 3.41 m wide; on those of
   0.15 and 0.21 m the policy never had the sign as its own and drove through, in all 8 such passes of job 14998 (8 of
   that job's 10 stop signs run). With the setting the line spans the lane and lies where Leaderboard 2.0 counts the
   stop the shadow env counts. Left as they are: 3 signs on the routes whose scoring CARLA's report breaks into
-  pieces, and a stop the ego backs out of (`cosim/README.md`, "Stop signs"). `run_info.txt` has the line
-  `stop_sign_lane_lines`; the results folder's name gets `_stoplinestrigger` here for 0 and `_stoplineslane` on
-  longest6 for 1. Not driven on CARLA yet.
+  pieces, and a stop the ego backs out of (`cosim/README.md`, "Stop signs"). Driven on Town13 (job 15068,
+  `k_0151_1000`, two evaluations): 0.062 stop signs run per km against 0.120 in job 14998. Where the line had been under
+  0.5 m the ego stood still on all 27 passes (before: 4 of 12). 13 of the 22 infractions left are at two of those 3
+  signs, which ask for a standstill in each piece (`docs/history/town13_val.md`, "Stop signs"). `run_info.txt` has the line
+  `stop_sign_lane_lines`; the results folder's name gets `_stoplinestrigger` for 0.
 - **Bicycles are shown their true box: `COSIM_TWO_WHEELER_SIZE_PAD_M`, 0 by default on every CARLA benchmark**
   (user, 2026-12-11, on bicycles of HazardAtSideLane the policy failed to overtake: first for Town13, "So you suggest
   splitting the setting for bicycles and pedestrians and turning it off for bicycles on Town 13? If yes do it", then
@@ -311,16 +315,46 @@ table and replay pages, and the headline number is the mean driving score over t
   above 15 m/s (`cosim/README.md`, "What CARLA 0.9.15's vehicles brake at full pedal"), and the pedal map sends
   brake 1.0 from -6.55 m/s^2 on. The results folder's name gets `_brake<value>`, `run_info.txt` the line
   `brake_limit_mps2` (empty when unset).
-- **The car's acceleration cap** (`COSIM_ACCEL_LIMIT_MPS2`, not in the reference; unset: 2.5 m/s^2, C_acc 1, on both
-  benchmarks) tells the policy how hard its car can accelerate and lets the shadow env accelerate that hard, as the
+- **The car's acceleration cap** (`COSIM_ACCEL_LIMIT_MPS2`, not in the reference; 2.6 m/s^2 by default on both
+  benchmarks since 2026-12-12 (user, next item), before that the reference's 2.5, C_acc 1) tells the policy how hard its
+  car can accelerate and lets the shadow env accelerate that hard, as the
   conditioning coefficient C_acc = value / 2.5 that every run draws from [0.666, 1.5] and is shown (the policy
   server's setting, `src/cosim/README.md`); a value outside the run's trained range, [1.665, 3.75] or up to 2.5 ×
   `env.accel_scale_random_max` for a run trained with that key, stops the job before a CARLA server starts.
   At 2.5 the strongest request gives the Leaderboard 2.0 ego throttle 0.64 to 0.73 between 2.6 and 17 m/s, where its
   full throttle gives 5 to 7 m/s^2; at 3.75, the top of the trained range, 0.73 to 0.86 there, full throttle from a
   standstill and 0.94 to 1.0 from gear 4 on (13 to 18 m/s and faster, as the gearbox shifts; `cosim/README.md`,
-  "What throttle the policy's strongest request gives"). The results folder's name gets `_accel<value>`, `run_info.txt` the line
-  `accel_limit_mps2` (empty when unset).
+  "What throttle the policy's strongest request gives"). **Not above 2.8: from 2.9 on the car accelerates less, not
+  more**, and 2.6 to 2.8 gain at most 0.2 s from a standstill to 8 m/s (measured 2026-12-12 with `k_0162_1000`,
+  `cosim/README.md`, "A higher cap makes the car slower"); no cap from 2.5 to 2.95 changed a score beyond the noise on
+  either benchmark. Another value names the results folder (`_accel<value>`); `run_info.txt` has the line
+  `accel_limit_mps2`.
+- **The goal radius** (`COSIM_GOAL_RADIUS_M`, not in the reference; 5 m by default on both benchmarks since 2026-12-12,
+  before that the reference's 10; user, after the sweeps below: "Use 5m radius, limit of 2.6 and the stop sign fix.
+  Also make those the default values.", "Also put the same values on longest6 than on Town 13.") is the distance at
+  which the ego's goal counts as reached, and the policy is told it (the policy server's setting,
+  `src/cosim/README.md`); a value outside the [2, 12] m that training draws it from stops the job before a CARLA
+  server starts. At 10 m a goal on the route's lane is reached from the lane beside it, where 18 of job 14998's 27
+  missed right turns began ("The score with the harness of 2026-12-11"). Measured on 2026-12-12 with `k_0162_1000`, told
+  7 m/s^2 of braking, the cap at 2.5. On Town13, 60 route runs each:
+
+  | Goal radius (job) | Route completion | Driving score | Normalized driving score |
+  |---|---|---|---|
+  | 3 m (15111) | 43.3 % | 5.12 | 9.58 |
+  | 5 m (15110) | 45.3 % | 5.42 | 11.13 |
+  | 6 m (15114) | 46.0 % | 4.15 | 9.30 |
+  | 8 m (15115) | 36.7 % | 6.13 | 10.23 |
+  | 9 m (15116) | 38.6 % | 6.24 | 9.21 |
+  | 10 m (15035) | 37.2 % | 5.40 | 9.72 |
+
+  3 to 6 m gave 7.4 +- 3.4 points more route completion than 8 to 10 m and the same normalized score (+0.3 +- 0.9). On
+  longest6 v2 a smaller radius costs route completion (jobs 15103 to 15109 at 3 to 9 m against 15034 at 10 m): it rises
+  by 0.94 +- 0.36 points per metre from 3 to 10 m, and the driving score does not change (-0.1 +- 0.4 per metre); at 5 m
+  88.1 % and DS 72.6 against 92.4 % and 71.3. The three defaults of 2026-12-12 together gave 85.8 % and DS 67.4 there (job
+  15126: -6.6 +- 3.1 points and -3.8 +- 3.5 DS against 15034). At 2 m it lost 9.1 +- 4.0 points of driving score (job 15092 against
+  15088). At 2 and 3 m 26 and 20 of the 108 runs end blocked (12 to 19 at 4 to 9 m, 9 to 15 in the seven jobs at 10 m),
+  12 and 7 of them within 3 m of reaching their goal (0 to 5 at 10 m). Another value names the results folder
+  (`_goalradius<value>`); `run_info.txt` has the line `goal_radius_m`.
 - **Static props and parked cars are sent by default on Town13** (user, 2026-12-11, on two collisions of route 13
   seed 0 of job 14799 with what the policy was not shown: "I thought we had fixed this kind of issues already but
   they are still all there."). Both settings existed and were off: job 14799 (60 route runs, `static_props 0`,
@@ -477,14 +511,14 @@ table and replay pages, and the headline number is the mean driving score over t
     ends, so a limit on backing up would not raise their scores.
   - *27 left at right turns*, 18 of them from the lane left of the route's (3.1 to 3.5 m beside it for the last 60
     m and more); in 22 a vehicle stood in the street the route turns into (BlockedIntersection). The turn's goals
-    are consumed from the lane beside them: the evaluation's goal radius is 10 m (training draws it from U(2, 12)
+    are consumed from the lane beside them: the evaluation's goal radius was 10 m (training draws it from U(2, 12)
     and shows it to the policy). With 2 m (try-out job 15014: routes 0, 1, 3, 4, 8 and 9, seeds 0 and 1, from a
     scratch tree) 4 of those 12 runs got past the place where all of job 14998's runs of their route left it: route
     3 seed 0 to the route's end, route 4 seed 0 to 61 %, route 8 seed 0 changed lanes before its fork. In the other
     eight the ego still came in the lane beside the route's, or drove straight on past the car in the turn's exit
     from the route's lane (route 4 seed 1). Mean over the 12: route completion 9.6 against 22.7 %, DS 8.45 against
-    7.50 (16 vehicle collisions against 3 on 2.4 times the distance). The radius the policy is told is the user's
-    call; the lane choice and the blocked turn are the policy's.
+    7.50 (16 vehicle collisions against 3 on 2.4 times the distance). The radius the policy is told is
+    5 m since 2026-12-12 (user, "The goal radius"); the lane choice and the blocked turn are the policy's.
   - *13 left at left turns*, all from the route's lane: the policy does not take the turn across oncoming traffic
     (the T-junction of routes 2 and 12, NonSignalizedJunctionLeftTurn_1: unchanged with a goal radius of 2 m).
   Route by route in `docs/history/town13_val.md`, "The validation at commit 0b528ac".

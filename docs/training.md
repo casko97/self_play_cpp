@@ -95,7 +95,9 @@ column is scaled over [0.666, the value], so it is another model (the same input
 the braking limit are unchanged. In the evaluations C_acc is 1 unless a co-simulation names its car's: the CARLA server's
 `COSIM_ACCEL_LIMIT_MPS2` in m/s², up to 2.5 × the value, 6.1 for CARLA 0.9.15's ego (`eval/cosim/README.md`, "What CARLA
 0.9.15's vehicles accelerate at full throttle"). Why: at C_acc 1.5 the strongest request still gives the CARLA ego only 0.73
-to 0.86 throttle from 2.6 to 17 m/s. Its full run is `k_0162_1000` (3.0 on `k_0161_1000`'s settings).
+to 0.86 throttle from 2.6 to 17 m/s. Its full run is `k_0162_1000` (3.0 on `k_0161_1000`'s settings): as good as
+`k_0161_1000` (`docs/results.md`), but told 6.1 m/s² on CARLA it accelerates less than told 2.5, as `k_0161_1000` does
+told 3.75 (`eval/cosim/README.md`, "A higher cap makes the car slower"). The default stays null.
 
 `env.human_pose_reward=<per second>` (ours; user, 2026-12-09; default 0, off; `sim/README.md`, "The human's pose in log
 replay") pays a log-replay ego for being where the human of its log is at the same step: the rate at the logged pose,
