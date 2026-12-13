@@ -44,7 +44,7 @@ extern "C" {
  * the value head's own columns (not the reference's): reward_mode carl's (drive.h write_carl_critic_obs), then
  * human_pose_reward's (write_human_pose_critic_obs). */
 typedef struct SimObservationLayout {
-    int ego_feature_count;                 /* EGO_FEATURES */
+    int ego_feature_count;                 /* EGO_FEATURES, plus MEASURED_MOTION_OBS_FEATURES with obs_measured_motion */
     int reward_coefficient_count;          /* NUM_REWARD_COEFS when reward_conditioning, else 0 */
     int goal_feature_count;                /* num_goals * GOAL_FEATURES */
     int context_feature_count;             /* reward_coefficient_count + goal_feature_count */
@@ -74,12 +74,19 @@ int sim_action_float_count(void);
 /* JERK_LONG / JERK_LAT of constants.h in m/s^3; *count receives the table length. Static storage. */
 const float *sim_jerk_long_values(int *count);
 const float *sim_jerk_lat_values(int *count);
-/* Discrete action classes: class k = long_idx * jerk_lat_count + lat_idx (the policy's decode order). */
-int sim_discrete_action_count(void);
+/* Discrete action classes: class k = long_idx * jerk_lat_count + lat_idx (the policy's decode order), and with
+ * env.swerve_jerk_mps3 (ours) four more behind these 12: that lateral jerk to the right and to the left, while the
+ * acceleration falls by 15 m/s^3 and while it is held. */
+#define SIM_DISCRETE_ACTIONS_MAX 16
+int sim_discrete_action_count(const SimEnvConfig *config);
+/* Their jerks in m/s^3, jerks: [sim_discrete_action_count(config)][2] = (longitudinal, lateral). */
+void sim_discrete_action_jerks(const SimEnvConfig *config, float *jerks);
+/* The lateral jerk that an action's lateral value of 1 stands for, m/s^3: the largest of the classes'. */
+float sim_jerk_lat_scale(const SimEnvConfig *config);
 /* The policy's normalised action table (ocean/torch.py action_table), float32 math as torch does it:
- * long = jerk / -JERK_LONG[0] for negative jerk, jerk / JERK_LONG[last] otherwise; lat = jerk / JERK_LAT[last].
- * table: [sim_discrete_action_count()][2]. */
-void sim_discrete_action_table(float *table);
+ * long = jerk / -JERK_LONG[0] for negative jerk, jerk / JERK_LONG[last] otherwise; lat = jerk / sim_jerk_lat_scale.
+ * table: [sim_discrete_action_count(config)][2]. */
+void sim_discrete_action_table(const SimEnvConfig *config, float *table);
 
 /* ---- Validation and derived values ---- */
 
@@ -659,6 +666,12 @@ typedef struct SimCosimSettings {
      * the policy is told. 0: the reference's 5 (ACCEL_LONG_LIMIT), the only value without
      * env.brake_limit_random_max_mps2; with that key a value from 5 up to the key's (the trained range) */
     double brake_limit_mps2;
+    /* steer_limit_rad and lateral_limit_mps2 (ours): the same for the largest steering angle (of the jerk model's car,
+     * whose wheelbase is 0.6 of its length) and the largest lateral acceleration. 0: the reference's 0.55 rad and 4
+     * m/s^2; with env.steer_limit_random_max_rad a value from 0.5 up to the key's, with
+     * env.lateral_limit_random_max_mps2 one from 4 up to the key's */
+    double steer_limit_rad;
+    double lateral_limit_mps2;
 } SimCosimSettings;
 /* sim_vec_env_create with co-sim settings (checked like drive.py:189-194 and 282-294). The simulator allocates the
  * partner slots when it creates a sub-environment (init -> set_active_agents), so they cannot be set afterwards. */
@@ -684,6 +697,11 @@ int sim_cosim_set_agent_states(SimVecEnv *vec, int count, const int *idx, const 
                                const float *z, const float *heading, const float *vx, const float *vy,
                                const float *yaw_rate, const float *accel_long, const float *seconds_stopped,
                                const float *steering, char *error, size_t error_capacity);
+/* Ours, for env.obs_measured_motion: what the cars of the other simulator really do, yaw rate (rad/s, positive to the
+ * left) and longitudinal acceleration (m/s^2), where sim_cosim_set_agent_states got the commands. Called after it, which
+ * sets both to what it was passed. */
+int sim_cosim_set_agent_measured_motion(SimVecEnv *vec, int count, const int *idx, const float *yaw_rate,
+                                        const float *accel_long, char *error, size_t error_capacity);
 /* vec_set_agent_sizes (c_set_agent_sizes): bounding-box length and width (m), both > 0. */
 int sim_cosim_set_agent_sizes(SimVecEnv *vec, int count, const int *idx, const float *length, const float *width,
                               char *error, size_t error_capacity);
@@ -747,6 +765,7 @@ typedef struct SimCosimConstants {
      * the binding does not export it). The CARLA policy server places its stop lines by it (cosim_bridge.hpp
      * carla_stop_sign_lane_lines). */
     double stop_sign_trigger_half_depth_m;
+    double steer_limit_random_min_rad; /* STEER_LIMIT_RANDOM_MIN_RAD: the low end of the drawn steering limits (ours) */
 } SimCosimConstants;
 void sim_cosim_constants(SimCosimConstants *constants);
 

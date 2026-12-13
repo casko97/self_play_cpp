@@ -315,6 +315,11 @@ driven (user, 2026-12-12: "more robust to the exponential nature of collisions")
   above 15 m/s (`cosim/README.md`, "What CARLA 0.9.15's vehicles brake at full pedal"), and the pedal map sends
   brake 1.0 from -6.55 m/s^2 on. The results folder's name gets `_brake<value>`, `run_info.txt` the line
   `brake_limit_mps2` (empty when unset).
+- **The car's steering and lateral limits** (`COSIM_STEER_LIMIT_RAD` and `COSIM_LATERAL_LIMIT_MPS2`, not in the reference;
+  unset: 0.55 rad and 4 m/s^2) are the same for a run trained with `env.steer_limit_random_max_rad` or
+  `env.lateral_limit_random_max_mps2` (`src/cosim/README.md`, "What a run with the car's options is told"): 0.83 is the
+  Lincoln's tightest turn. The results folder's name gets `_steer<value>` and `_lateral<value>`, `run_info.txt` the lines
+  `steer_limit_rad` and `lateral_limit_mps2`.
 - **The car's acceleration cap** (`COSIM_ACCEL_LIMIT_MPS2`, not in the reference; 2.6 m/s^2 by default on both
   benchmarks since 2026-12-12 (user, next item), before that the reference's 2.5, C_acc 1) tells the policy how hard its
   car can accelerate and lets the shadow env accelerate that hard, as the

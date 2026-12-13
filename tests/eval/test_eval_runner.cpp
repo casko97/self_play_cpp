@@ -143,7 +143,9 @@ TEST_CASE(the_action_table_is_the_reference_policys) {
     REQUIRE(golden_file.has_value());
     std::span<const float> physical =
         tensor_entry_as_span<float>(*golden_file->find("action_table_physical"), "F32");
-    const SpcEvalActionTable table = eval_action_table();
+    SimEnvConfig env{};
+    const SpcEvalActionTable table = eval_action_table(env);
+    CHECK_EQ(table.class_count, SPC_EVAL_ACTION_CLASSES);
     REQUIRE(physical.size() == 2 * SPC_EVAL_ACTION_CLASSES);
     for (int k = 0; k < SPC_EVAL_ACTION_CLASSES; ++k) {
         CHECK_EQ(table.physical[k][0], physical[2 * k]);
@@ -157,6 +159,15 @@ TEST_CASE(the_action_table_is_the_reference_policys) {
     CHECK_EQ(table.long_negative_scale, 15.0f);
     CHECK_EQ(table.long_positive_scale, 4.0f);
     CHECK_EQ(table.lateral_scale, 4.0f);
+    // a run with env.swerve_jerk_mps3 (ours): four classes more, the lateral scale is theirs
+    env.swerve_jerk_mps3 = {true, 15.0};
+    const SpcEvalActionTable with_swerves = eval_action_table(env);
+    CHECK_EQ(with_swerves.class_count, SPC_EVAL_ACTION_CLASSES_MAX);
+    CHECK_EQ(with_swerves.lateral_scale, 15.0f);
+    CHECK_EQ(with_swerves.physical[0][1], -4.0f);
+    CHECK_EQ(with_swerves.physical[15][1], 15.0f);
+    CHECK_EQ(with_swerves.normalized[12][0], -1.0f);
+    CHECK_EQ(with_swerves.normalized[12][1], -1.0f);
 }
 
 namespace {

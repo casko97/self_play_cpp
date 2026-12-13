@@ -272,6 +272,21 @@ struct Drive {
     // drawn and observed within REWARD_BOUNDS. Above 1.5: the top of C_acc's draw and of its observation's range
     // (sample_accel_scale, reward_coef_bounds)
     float accel_scale_random_max;
+    // Ours (sim/README.md "The car's options"), each 0 without its env key: the reference's car. The largest steering
+    // angle and lateral acceleration are drawn per agent and episode up to the _random_max, are the _eval ones without
+    // reward_randomization, and are observed (write_limit_obs); the rest is hidden (draw_car)
+    float steer_limit_random_max_rad;
+    float steer_limit_eval_rad;
+    float lateral_limit_random_max_mps2;
+    float lateral_limit_eval_mps2;
+    float swerve_jerk_mps3; // what a lateral action of 1 stands for, in place of JERK_LAT's 4
+    int grip_circle;        // 1: the accelerations stay within a circle of the agent's braking limit
+    float rear_axle_random_max_ratio;
+    float understeer_random_max_s2pm2;
+    float steer_lag_random_max_s;
+    float accel_lag_random_max_s;
+    float steer_offset_random_max_rad;
+    int obs_measured_motion; // 1: the ego's block has MEASURED_MOTION_OBS_FEATURES columns more
     int goal_reach_requires_speed;  // 1: final goal is consumed only below goal speed (paper semantics)
     int parking_goals;              // 1: a set's last goal counts at any speed or is a parking goal (draw_parking_goal); 0: the
                                     // reference's rule
@@ -522,6 +537,8 @@ static inline void clear_agent_motion(Agent *agent) {
     agent->accel_lat = 0.0f;
     agent->jerk_long = 0.0f;
     agent->jerk_lat = 0.0f;
+    agent->real_yaw_rate_radps = 0.0f;
+    agent->real_accel_long_mps2 = 0.0f;
 }
 
 static void reset_agent_metrics(Drive *env, int agent_idx) {
@@ -560,6 +577,11 @@ static void reset_agent_state(Agent *agent) {
     agent->jerk_long = 0.0f;
     agent->jerk_lat = 0.0f;
     agent->steering_angle = 0.0f;
+    agent->wheel_angle_rad = 0.0f;
+    agent->steer_offset_rad = 0.0f;
+    agent->steer_offset_steps = 0;
+    agent->real_yaw_rate_radps = 0.0f;
+    agent->real_accel_long_mps2 = 0.0f;
     agent->distance_since_spawn = 0.0f;
     agent->seconds_stopped = 0.0f;
     agent->lane_curvature = 0.0f;
@@ -581,6 +603,7 @@ static void invalidate_agent(Agent *agent) {
     agent->sin_heading = 0.0f;
     clear_agent_motion(agent);
     agent->steering_angle = 0.0f;
+    agent->wheel_angle_rad = 0.0f;
     agent->sim_valid = 0;
 }
 
@@ -630,6 +653,49 @@ static inline float compute_log_yaw_rate(Agent *agent, int timestep, float dt) {
     return 0.0f;
 }
 
+// ---- The car's options (ours; sim/README.md "The car's options"): what a car can do and how it turns. Without its env
+// key each of them is the reference's constant, and the agent's field is not read.
+
+static inline float steer_limit_rad(const Drive *env, const Agent *agent) {
+    return env->steer_limit_random_max_rad > 0.0f ? agent->steer_limit_rad : MAX_STEERING_ANGLE_RAD;
+}
+
+static inline float lateral_limit_mps2(const Drive *env, const Agent *agent) {
+    return env->lateral_limit_random_max_mps2 > 0.0f ? agent->lateral_limit_mps2 : ACCEL_LAT_LIMIT[1];
+}
+
+// An understeering car turns by its steering angle's curvature divided by this
+static inline float understeer_divisor(const Drive *env, const Agent *agent, float speed_mps) {
+    return env->understeer_random_max_s2pm2 > 0.0f ? 1.0f + agent->understeer_s2pm2 * speed_mps * speed_mps : 1.0f;
+}
+
+// The largest lateral acceleration an agent may ask for (accel_lat, its steering's on a car without understeer), so that
+// the car really has at most its limit: an understeering one has to ask for more. A co-simulation does not know how its
+// car understeers: there it is the most that training drew
+static inline float lateral_command_limit_mps2(const Drive *env, const Agent *agent) {
+    float divisor = env->cosim_eval_semantics
+        ? 1.0f + env->understeer_random_max_s2pm2 * agent->sim_speed * agent->sim_speed
+        : understeer_divisor(env, agent, agent->sim_speed);
+    return lateral_limit_mps2(env, agent) * divisor;
+}
+
+// Whether the car may turn otherwise than the reference's, whose path has the curvature of the commanded angle
+static inline bool car_steers_its_own_way(const Drive *env) {
+    return env->understeer_random_max_s2pm2 > 0.0f || env->steer_lag_random_max_s > 0.0f
+        || env->steer_offset_random_max_rad > 0.0f;
+}
+
+// The curvature the car really drives with its wheels at this angle: understeer, and the offset of the wheels while
+// one lasts, which is worth STEER_OFFSET_MAX_ACCEL_MPS2 at most
+static float real_curvature(const Drive *env, const Agent *agent, float wheel_angle_rad, float speed_mps) {
+    float turn_length_m = agent->wheelbase * understeer_divisor(env, agent, speed_mps);
+    if (env->steer_offset_random_max_rad > 0.0f && agent->steer_offset_steps > 0) {
+        float offset_max_rad = STEER_OFFSET_MAX_ACCEL_MPS2 * turn_length_m / fmaxf(speed_mps * speed_mps, 1.0f);
+        wheel_angle_rad += clip(agent->steer_offset_rad, -offset_max_rad, offset_max_rad);
+    }
+    return tanf(wheel_angle_rad) / turn_length_m;
+}
+
 static void init_dynamics_state_from_log(Drive *env, Agent *agent) {
     // a mid-motion spawn starts from the logged accel and steering; log frames are log_dt apart, not dt
     int step = env->init_step;
@@ -649,11 +715,18 @@ static void init_dynamics_state_from_log(Drive *env, Agent *agent) {
         agent->accel_long = clip((speed_next - speed_now) / env->log_dt, ACCEL_LONG_LIMIT[0], ACCEL_LONG_LIMIT[1]);
     }
     float log_yaw_rate = compute_log_yaw_rate(agent, step, env->log_dt);
-    agent->accel_lat = clip(agent->sim_speed_signed * log_yaw_rate, ACCEL_LAT_LIMIT[0], ACCEL_LAT_LIMIT[1]);
+    // the log's path is what the car really drives, so an understeering one steers for more (ours; else the divisor is 1)
+    float understeer = understeer_divisor(env, agent, agent->sim_speed_signed);
+    float lateral_limit = lateral_command_limit_mps2(env, agent);
+    agent->accel_lat = clip(agent->sim_speed_signed * log_yaw_rate * understeer, -lateral_limit, lateral_limit);
     float v_eff = fmaxf(fabsf(agent->sim_speed_signed), 1.0f);
-    float signed_curvature = log_yaw_rate / v_eff;
-    agent->steering_angle
-        = clip(atanf(signed_curvature * agent->wheelbase), -MAX_STEERING_ANGLE_RAD, MAX_STEERING_ANGLE_RAD);
+    float signed_curvature = log_yaw_rate / v_eff * understeer;
+    float steer_limit = steer_limit_rad(env, agent);
+    agent->steering_angle = clip(atanf(signed_curvature * agent->wheelbase), -steer_limit, steer_limit);
+    agent->wheel_angle_rad = agent->steering_angle;
+    agent->real_accel_long_mps2 = agent->accel_long;
+    agent->real_yaw_rate_radps
+        = agent->sim_speed_signed * real_curvature(env, agent, agent->wheel_angle_rad, agent->sim_speed_signed);
 }
 
 static inline void project_vector_to_local(
@@ -2261,20 +2334,42 @@ static inline float accel_long_floor(const Drive *env, const Agent *agent) {
     return env->brake_limit_random_max_mps2 > 0.0f ? -agent->brake_limit_mps2 : ACCEL_LONG_LIMIT[0];
 }
 
-// Its observation column: -1 at the reference's limit, 1 at env.brake_limit_random_max_mps2 (as write_reward_target_obs
+// A drawn limit's observation column: -1 at the low end of its draw, 1 at the high one (as write_reward_target_obs
 // normalizes a coefficient between its bounds)
-static inline float brake_limit_obs(const Drive *env, const Agent *agent) {
-    float lo = -ACCEL_LONG_LIMIT[0];
-    float normalized = (agent->brake_limit_mps2 - lo) / ((env->brake_limit_random_max_mps2 - lo) + 1e-8f);
+static inline float limit_obs(float limit, float lo, float hi) {
+    float normalized = (limit - lo) / ((hi - lo) + 1e-8f);
     return 2.0f * fmaxf(0.0f, fminf(1.0f, normalized)) - 1.0f;
 }
 
-// The columns of the coefficients in a row: the reward coefficients, then the braking limit where it is drawn
-static inline int coefficient_obs_count(const Drive *env) {
-    if (!env->reward_conditioning) {
-        return 0;
+// The braking limit's: -1 at the reference's limit, 1 at env.brake_limit_random_max_mps2
+static inline float brake_limit_obs(const Drive *env, const Agent *agent) {
+    return limit_obs(agent->brake_limit_mps2, -ACCEL_LONG_LIMIT[0], env->brake_limit_random_max_mps2);
+}
+
+// The columns of an agent's drawn limits behind its reward coefficients, one for each env key that is set: the
+// strongest braking, the largest steering angle, the largest lateral acceleration
+static inline int limit_obs_count(const Drive *env) {
+    return (env->brake_limit_random_max_mps2 > 0.0f ? BRAKE_LIMIT_OBS_FEATURES : 0)
+        + (env->steer_limit_random_max_rad > 0.0f ? STEER_LIMIT_OBS_FEATURES : 0)
+        + (env->lateral_limit_random_max_mps2 > 0.0f ? LATERAL_LIMIT_OBS_FEATURES : 0);
+}
+
+static inline int write_limit_obs(const Drive *env, const Agent *agent, float *obs, int obs_idx) {
+    if (env->brake_limit_random_max_mps2 > 0.0f) {
+        obs[obs_idx++] = brake_limit_obs(env, agent);
     }
-    return NUM_REWARD_COEFS + (env->brake_limit_random_max_mps2 > 0.0f ? BRAKE_LIMIT_OBS_FEATURES : 0);
+    if (env->steer_limit_random_max_rad > 0.0f) {
+        obs[obs_idx++] = limit_obs(agent->steer_limit_rad, STEER_LIMIT_RANDOM_MIN_RAD, env->steer_limit_random_max_rad);
+    }
+    if (env->lateral_limit_random_max_mps2 > 0.0f) {
+        obs[obs_idx++] = limit_obs(agent->lateral_limit_mps2, ACCEL_LAT_LIMIT[1], env->lateral_limit_random_max_mps2);
+    }
+    return obs_idx;
+}
+
+// The columns of the coefficients in a row: the reward coefficients, then the drawn limits
+static inline int coefficient_obs_count(const Drive *env) {
+    return env->reward_conditioning ? NUM_REWARD_COEFS + limit_obs_count(env) : 0;
 }
 
 // Called with the coefficients' draw: one draw more from the episode's stream, and none while the option is off
@@ -2285,6 +2380,38 @@ static inline void draw_brake_limit(Drive *env, Agent *agent) {
     agent->brake_limit_mps2 = env->reward_randomization
         ? sample_uniform(&env->rng_state, -ACCEL_LONG_LIMIT[0], env->brake_limit_random_max_mps2)
         : env->brake_limit_eval_mps2;
+}
+
+// The car's options (ours; sim/README.md "The car's options"), drawn behind the braking limit: one draw from the
+// episode's stream for each that is on, none for the others. Reads nothing of the agent (the replay tape makes these
+// draws for agents that nobody reads)
+static void draw_car(Drive *env, Agent *agent) {
+    const bool draws = env->reward_randomization;
+    Rng *rng = &env->rng_state;
+    if (env->steer_limit_random_max_rad > 0.0f) {
+        agent->steer_limit_rad = draws
+            ? sample_uniform(rng, STEER_LIMIT_RANDOM_MIN_RAD, env->steer_limit_random_max_rad)
+            : env->steer_limit_eval_rad;
+    }
+    if (env->lateral_limit_random_max_mps2 > 0.0f) {
+        agent->lateral_limit_mps2 = draws
+            ? sample_uniform(rng, ACCEL_LAT_LIMIT[1], env->lateral_limit_random_max_mps2)
+            : env->lateral_limit_eval_mps2;
+    }
+    if (env->rear_axle_random_max_ratio > 0.0f) {
+        agent->rear_axle_ratio = draws
+            ? sample_uniform(rng, REAR_AXLE_RATIO_RANDOM_MIN, env->rear_axle_random_max_ratio)
+            : REAR_AXLE_RATIO_EVAL;
+    }
+    if (env->understeer_random_max_s2pm2 > 0.0f) {
+        agent->understeer_s2pm2 = draws ? sample_uniform(rng, 0.0f, env->understeer_random_max_s2pm2) : 0.0f;
+    }
+    if (env->steer_lag_random_max_s > 0.0f) {
+        agent->steer_lag_s = draws ? sample_uniform(rng, 0.0f, env->steer_lag_random_max_s) : 0.0f;
+    }
+    if (env->accel_lag_random_max_s > 0.0f) {
+        agent->accel_lag_s = draws ? sample_uniform(rng, 0.0f, env->accel_lag_random_max_s) : 0.0f;
+    }
 }
 
 // C_acc with reward_randomization: the reference's sample_mixed_uniform of REWARD_BOUNDS' top, half U(1/1.5, 1) and
@@ -2354,6 +2481,7 @@ static void generate_reward_coefs(Drive *env, Agent *agent) {
         agent->reward_coefs[REWARD_COEF_SPEED] = env->max_speed_mps / env->base_max_speed_mps;
     }
     draw_brake_limit(env, agent);
+    draw_car(env, agent);
     if (env->reward_mode == REWARD_MODE_CARL) {
         carl_set_reward_coefs(env, agent);
     }
@@ -3728,8 +3856,13 @@ static inline int critic_feature_count(const Drive *env) {
     return (env->reward_mode == REWARD_MODE_CARL ? CARL_CRITIC_FEATURES : 0) + human_pose_critic_feature_count(env);
 }
 
+// The ego's columns, with what its car really does behind them where env.obs_measured_motion is set (ours)
+static inline int ego_obs_count(const Drive *env) {
+    return EGO_FEATURES + (env->obs_measured_motion ? MEASURED_MOTION_OBS_FEATURES : 0);
+}
+
 static int compute_observation_size(Drive *env) {
-    return EGO_FEATURES + PARTNER_ROW_FEATURES * env->obs_slots_partners_n
+    return ego_obs_count(env) + PARTNER_ROW_FEATURES * env->obs_slots_partners_n
         + LANE_ROW_FEATURES * env->obs_slots_lane_kept + BOUNDARY_FEATURES * env->obs_slots_boundary_kept
         + traffic_control_feature_count(env) * env->obs_slots_traffic_controls_n + OBS_VALID_COUNT_FEATURES
         + coefficient_obs_count(env) + env->num_goals * GOAL_FEATURES + critic_feature_count(env);
@@ -4098,23 +4231,40 @@ int c_set_agent_states(
         agent->stopped = 0;
 
         // yaw rate and accel come from the external sim: the agent's own state here is a throwaway dummy-action step
+        float steering_limit = fmaxf(STEERING_LIMIT, steer_limit_rad(env, agent)); // ours: a car that can steer further
         if (steering) {
-            agent->steering_angle = clip(steering[k], -STEERING_LIMIT, STEERING_LIMIT);
+            agent->steering_angle = clip(steering[k], -steering_limit, steering_limit);
             agent->accel_lat
                 = agent->sim_speed_signed * agent->sim_speed_signed * tanf(agent->steering_angle) / agent->wheelbase;
         } else {
             float speed_for_steering = fmaxf(fabsf(agent->sim_speed_signed), 1.0f);
             float derived_steering = atanf(yaw_rate[k] * agent->wheelbase / speed_for_steering);
-            agent->steering_angle = clip(derived_steering, -STEERING_LIMIT, STEERING_LIMIT);
+            agent->steering_angle = clip(derived_steering, -steering_limit, steering_limit);
             agent->accel_lat = agent->sim_speed_signed * yaw_rate[k];
         }
         agent->accel_long = accel_long[k];
+        // ours: until c_set_agent_measured_motion says what the car really does, it does what was passed here
+        agent->wheel_angle_rad = agent->steering_angle;
+        agent->real_yaw_rate_radps = yaw_rate[k];
+        agent->real_accel_long_mps2 = accel_long[k];
         refresh_lane_association(env, agent);
 
         // NULL keeps c_step's own accumulation (co-sim default); an array injects stopped-time as state.
         if (seconds_stopped) {
             agent->seconds_stopped = seconds_stopped[k];
         }
+    }
+    return 0;
+}
+
+// Ours (env.obs_measured_motion): what the external sim's cars really do, beside the commands c_set_agent_states holds
+int c_set_agent_measured_motion(Drive *env, int count, const int *idx, const float *yaw_rate, const float *accel_long) {
+    for (int k = 0; k < count; k++) {
+        if (idx[k] < 0 || idx[k] >= env->num_total_agents || !isfinite(yaw_rate[k]) || !isfinite(accel_long[k])) {
+            return -1;
+        }
+        env->agents[idx[k]].real_yaw_rate_radps = yaw_rate[k];
+        env->agents[idx[k]].real_accel_long_mps2 = accel_long[k];
     }
     return 0;
 }
@@ -4414,10 +4564,12 @@ static void compute_metrics(Drive *env, int agent_idx, int log_idx) {
         }
     }
 
+    // an understeering car (ours; else the divisor is 1) has less of the lateral acceleration and jerk than it asks for
+    float understeer = understeer_divisor(env, agent, agent->sim_speed);
     int accel_violation = (fabsf(agent->accel_long) > COMFORT_ACCEL_THRESHOLD_MPS2)
-        + (fabsf(agent->accel_lat) > COMFORT_ACCEL_THRESHOLD_MPS2);
-    int jerk_violation
-        = fabsf(agent->jerk_long) > COMFORT_JERK_THRESHOLD_MPS3 || fabsf(agent->jerk_lat) > COMFORT_JERK_THRESHOLD_MPS3;
+        + (fabsf(agent->accel_lat) > COMFORT_ACCEL_THRESHOLD_MPS2 * understeer);
+    int jerk_violation = fabsf(agent->jerk_long) > COMFORT_JERK_THRESHOLD_MPS3
+        || fabsf(agent->jerk_lat) > COMFORT_JERK_THRESHOLD_MPS3 * understeer;
     agent->metrics_array[COMFORT_VIOLATION_IDX] = (float) (accel_violation + jerk_violation);
 
     // infraction flags are exclusive, by priority: offroad, collision, red light, stop sign
@@ -4617,11 +4769,13 @@ static void carl_state_severities(const Drive *env, const Agent *agent, float se
 }
 
 // The comfort parts violated in this step, bit k for part k: compute_metrics' three tests
-static int carl_comfort_parts(const Agent *agent) {
+static int carl_comfort_parts(const Drive *env, const Agent *agent) {
+    float understeer = understeer_divisor(env, agent, agent->sim_speed);
     int parts = 0;
     if (fabsf(agent->accel_long) > COMFORT_ACCEL_THRESHOLD_MPS2) parts |= 1;
-    if (fabsf(agent->accel_lat) > COMFORT_ACCEL_THRESHOLD_MPS2) parts |= 2;
-    if (fabsf(agent->jerk_long) > COMFORT_JERK_THRESHOLD_MPS3 || fabsf(agent->jerk_lat) > COMFORT_JERK_THRESHOLD_MPS3) {
+    if (fabsf(agent->accel_lat) > COMFORT_ACCEL_THRESHOLD_MPS2 * understeer) parts |= 2;
+    if (fabsf(agent->jerk_long) > COMFORT_JERK_THRESHOLD_MPS3
+        || fabsf(agent->jerk_lat) > COMFORT_JERK_THRESHOLD_MPS3 * understeer) {
         parts |= 4;
     }
     return parts;
@@ -4630,7 +4784,7 @@ static int carl_comfort_parts(const Agent *agent) {
 // This step's part of the ride: its distance, the state penalties' severity-weighted distances (also into the
 // agent's episode log, for the carl/* log keys) and the comfort parts.
 static void accumulate_carl_ride(const Drive *env, Agent *agent, Log *agent_log) {
-    agent->ride_comfort_parts |= carl_comfort_parts(agent);
+    agent->ride_comfort_parts |= carl_comfort_parts(env, agent);
     float step_m = agent->sim_speed * env->dt;
     if (!(step_m > 0.0f)) {
         return;
@@ -4903,6 +5057,13 @@ static int write_ego_obs(Drive *env, Agent *ego, float *obs, int obs_idx) {
     obs[obs_idx++] = current_lane_speed_limit / env->obs_norm_speed_mps;
     obs[obs_idx++] = fminf(1.0f, ego->seconds_stopped / MAX_STOPPED_SECONDS);
     obs[obs_idx++] = fmaxf(-1.0f, fminf(1.0f, ego->lane_curvature / LANE_CURVATURE_NORM));
+    if (env->obs_measured_motion) {
+        // the accelerations on the commands' scales, so that a car that answers at once and turns as it steers shows
+        // the same numbers in both; the lateral one is the turn's, speed x yaw rate
+        obs[obs_idx++] = ego->real_yaw_rate_radps;
+        obs[obs_idx++] = ego->real_accel_long_mps2 / fabsf(ACCEL_LONG_LIMIT[0]);
+        obs[obs_idx++] = ego->sim_speed_signed * ego->real_yaw_rate_radps / ACCEL_LAT_LIMIT[1];
+    }
     return obs_idx;
 }
 
@@ -4920,9 +5081,7 @@ static int write_reward_target_obs(Drive *env, Agent *ego, float *obs, int obs_i
             float clamped_coef = fmaxf(0.0f, fminf(1.0f, normalized_coef));
             obs[obs_idx++] = 2.0f * clamped_coef - 1.0f;
         }
-        if (env->brake_limit_random_max_mps2 > 0.0f) {
-            obs[obs_idx++] = brake_limit_obs(env, ego);
-        }
+        obs_idx = write_limit_obs(env, ego, obs, obs_idx);
     }
 
     for (int goal_idx = 0; goal_idx < env->num_goals; goal_idx++) {
@@ -5350,6 +5509,70 @@ static void compute_observations(Drive *env) {
     }
 }
 
+// ---- The car's options in the step (ours; sim/README.md "The car's options")
+
+// env.grip_circle: the tyres give the car's strongest braking (in an evaluation GRIP_EVAL_MPS2 at least) in every
+// direction, so cornering shares it with braking and driving. A demand beyond it is cut back along its own direction (the
+// lateral one of an understeering car is the part that it really has)
+static inline void cut_to_grip(const Drive *env, const Agent *agent, float *accel_long, float *accel_lat) {
+    float grip = -accel_long_floor(env, agent);
+    if (!env->reward_randomization) {
+        grip = fmaxf(grip, GRIP_EVAL_MPS2);
+    }
+    float lateral = *accel_lat / understeer_divisor(env, agent, agent->sim_speed);
+    float demand = sqrtf(*accel_long * *accel_long + lateral * lateral);
+    if (demand > grip) {
+        float share = grip / demand;
+        *accel_long *= share;
+        *accel_lat *= share;
+    }
+}
+
+// env.steer_offset_random_max_rad, in training: now and then a car's wheels stand off the commanded angle for a moment
+static inline void advance_steer_offset(Drive *env, Agent *agent) {
+    if (!(env->steer_offset_random_max_rad > 0.0f)) {
+        return;
+    }
+    if (agent->steer_offset_steps > 0) {
+        agent->steer_offset_steps--;
+    }
+    if (agent->steer_offset_steps == 0 && env->reward_randomization
+        && rng_uniform_f32(&env->rng_state) < STEER_OFFSET_STARTS_PER_S * env->dt) {
+        float max_rad = env->steer_offset_random_max_rad;
+        agent->steer_offset_rad = sample_uniform(&env->rng_state, -max_rad, max_rad);
+        float duration_s = sample_uniform(&env->rng_state, STEER_OFFSET_MIN_S, STEER_OFFSET_MAX_S);
+        int steps = (int) (duration_s / env->dt + 0.5f);
+        agent->steer_offset_steps = steps < 1 ? 1 : steps;
+    }
+}
+
+// A first-order lag, solved exactly over one step: `answer` follows a command that rises in a straight line from
+// `from` to `to`. Returns the answer's mean over the step and leaves its value at the step's end in *answer
+static inline float lag_behind_ramp(float *answer, float from, float to, float lag_s, float dt) {
+    if (!(lag_s > 0.0f)) {
+        *answer = to;
+        return 0.5f * (to + from);
+    }
+    float lag_steps = lag_s / dt;
+    float rest = expf(-dt / lag_s); // the share of a gap that is left after the step
+    float behind = (to - from) * lag_steps;
+    float gap = *answer - from + behind;
+    *answer = to - behind + gap * rest;
+    return 0.5f * (to + from) - behind + gap * lag_steps * (1.0f - rest);
+}
+
+// The same behind a command that stands at `command` for the whole step
+static inline float lag_behind_constant(float *answer, float command, float lag_s, float dt) {
+    if (!(lag_s > 0.0f)) {
+        *answer = command;
+        return command;
+    }
+    float rest = expf(-dt / lag_s);
+    float gap = *answer - command;
+    *answer = command + gap * rest;
+    return command + gap * (lag_s / dt) * (1.0f - rest);
+}
+
 static void move_dynamics(Drive *env, int action_idx, int agent_idx) {
     Agent *agent = &env->agents[agent_idx];
     copy_pose_to_prev(agent);
@@ -5361,8 +5584,10 @@ static void move_dynamics(Drive *env, int action_idx, int agent_idx) {
     if (agent->stopped) {
         clear_agent_motion(agent);
         agent->steering_angle = 0.0f;
+        agent->wheel_angle_rad = 0.0f;
         return;
     }
+    advance_steer_offset(env, agent);
 
     // Phantom braking: override action with max braking
     if (agent->phantom_braking_counter > 0) {
@@ -5377,7 +5602,7 @@ static void move_dynamics(Drive *env, int action_idx, int agent_idx) {
     float (*action_array_f)[2] = (float (*)[2]) env->actions;
     float j_long_action = action_array_f[action_idx][0];
     float j_long = j_long_action * (j_long_action < 0.0f ? -JERK_LONG[0] : JERK_LONG[3]);
-    float j_lat = action_array_f[action_idx][1] * JERK_LAT[2];
+    float j_lat = action_array_f[action_idx][1] * (env->swerve_jerk_mps3 > 0.0f ? env->swerve_jerk_mps3 : JERK_LAT[2]);
     if (agent->phantom_braking_counter > 0) {
         j_long = JERK_LONG[0];
     }
@@ -5397,34 +5622,51 @@ static void move_dynamics(Drive *env, int action_idx, int agent_idx) {
     } else {
         a_long_new = clip(a_long_new, accel_long_floor(env, agent), ACCEL_LONG_LIMIT[1] * c_acc);
     }
-    // Comfort scores the driver's jerk, so take it before the stop resets below zero the stored acceleration
-    float jerk_long_before_stop_reset = (a_long_new - agent->accel_long) / env->dt;
 
     // paper Eq. 2
     float a_lat_new = agent->accel_lat + c_steer * j_lat * env->dt;
     if (agent->accel_lat * a_lat_new < 0) {
         a_lat_new = 0.0f;
     } else {
-        a_lat_new = clip(a_lat_new, ACCEL_LAT_LIMIT[0], ACCEL_LAT_LIMIT[1]);
+        float lateral_limit = lateral_command_limit_mps2(env, agent);
+        a_lat_new = clip(a_lat_new, -lateral_limit, lateral_limit);
     }
+    if (env->grip_circle) {
+        cut_to_grip(env, agent, &a_long_new, &a_lat_new);
+    }
+    // Comfort scores the driver's jerk, so take it before the stop resets below zero the stored acceleration
+    float jerk_long_before_stop_reset = (a_long_new - agent->accel_long) / env->dt;
 
     float heading_x = agent->cos_heading;
     float heading_y = agent->sin_heading;
 
-    // trapezoidal integration of the speed
+    // trapezoidal integration of the speed: the mean of the commanded acceleration over the step, or what a car that
+    // answers late makes of it (ours, env.accel_lag_random_max_s)
     float v_dot_heading = agent->sim_vx * heading_x + agent->sim_vy * heading_y;
     float signed_v = copysignf(sqrtf(agent->sim_vx * agent->sim_vx + agent->sim_vy * agent->sim_vy), v_dot_heading);
-    float v_new = signed_v + 0.5f * (a_long_new + agent->accel_long) * env->dt;
+    float accel_mean = 0.5f * (a_long_new + agent->accel_long);
+    float real_accel_long = a_long_new;
+    if (env->accel_lag_random_max_s > 0.0f) {
+        real_accel_long = agent->real_accel_long_mps2;
+        accel_mean = lag_behind_ramp(&real_accel_long, agent->accel_long, a_long_new, agent->accel_lag_s, env->dt);
+    }
+    float v_new = signed_v + accel_mean * env->dt;
     if (signed_v * v_new < 0) {
         v_new = 0.0f;
         a_long_new = 0.0f;
         a_lat_new = 0.0f;
+        real_accel_long = 0.0f;
     } else {
+        float v_unclipped = v_new;
         v_new = clip(v_new, MAX_BACKWARD_SPEED, env->base_max_speed_mps * agent->reward_coefs[REWARD_COEF_SPEED]);
+        if (v_new != v_unclipped) {
+            real_accel_long = 0.0f; // at its top speed a car no longer accelerates, whatever is asked for
+        }
     }
     if (agent->phantom_braking_counter > 0 && v_new < 0.0f) {
         v_new = 0.0f;
         a_long_new = 0.0f;
+        real_accel_long = 0.0f;
     }
 
     // accel_lat -> curvature -> steering, with the speed floored at 1 m/s
@@ -5435,10 +5677,25 @@ static void move_dynamics(Drive *env, int action_idx, int agent_idx) {
         steering_angle - agent->steering_angle,
         -MAX_STEERING_RATE_RADPS * env->dt,
         MAX_STEERING_RATE_RADPS * env->dt);
-    float new_steering_angle
-        = clip(agent->steering_angle + delta_steer, -MAX_STEERING_ANGLE_RAD, MAX_STEERING_ANGLE_RAD);
+    float steer_limit = steer_limit_rad(env, agent);
+    float new_steering_angle = clip(agent->steering_angle + delta_steer, -steer_limit, steer_limit);
     signed_curvature = tanf(new_steering_angle) / agent->wheelbase;
     a_lat_new = v_new * v_new * signed_curvature;
+
+    if (car_steers_its_own_way(env)) {
+        // ours: the curvature driven is that of wheels that follow the commanded angle late, may stand off it, and turn
+        // the car less the faster it drives
+        float wheel_angle_mean = new_steering_angle;
+        if (env->steer_lag_random_max_s > 0.0f) {
+            wheel_angle_mean
+                = lag_behind_constant(&agent->wheel_angle_rad, new_steering_angle, agent->steer_lag_s, env->dt);
+        } else {
+            agent->wheel_angle_rad = new_steering_angle;
+        }
+        signed_curvature = real_curvature(env, agent, wheel_angle_mean, 0.5f * (v_new + signed_v));
+    } else {
+        agent->wheel_angle_rad = new_steering_angle;
+    }
 
     // bicycle model: arc of length d along the limited curvature
     float d = 0.5f * (v_new + signed_v) * env->dt;
@@ -5459,6 +5716,13 @@ static void move_dynamics(Drive *env, int action_idx, int agent_idx) {
     agent->sim_heading = normalize_heading(agent->sim_heading + theta);
     agent->cos_heading = cosf(agent->sim_heading);
     agent->sin_heading = sinf(agent->sim_heading);
+    if (env->rear_axle_random_max_ratio > 0.0f) {
+        // ours: the arc was the rear axle's, and the box centre lies ahead of it along the heading. The stored velocity
+        // stays the car's speed along its heading, which is the same at every point between its axles
+        float rear_axle_to_center_m = agent->rear_axle_ratio * agent->sim_length;
+        agent->sim_x += rear_axle_to_center_m * (agent->cos_heading - heading_x);
+        agent->sim_y += rear_axle_to_center_m * (agent->sin_heading - heading_y);
+    }
     agent->sim_vx = v_new * agent->cos_heading;
     agent->sim_vy = v_new * agent->sin_heading;
     update_agent_speed(agent);
@@ -5467,6 +5731,10 @@ static void move_dynamics(Drive *env, int action_idx, int agent_idx) {
     agent->accel_long = a_long_new;
     agent->accel_lat = a_lat_new;
     agent->steering_angle = new_steering_angle;
+    agent->real_accel_long_mps2 = real_accel_long;
+    if (env->obs_measured_motion) {
+        agent->real_yaw_rate_radps = v_new * real_curvature(env, agent, agent->wheel_angle_rad, v_new);
+    }
     update_agent_z(env, agent);
 }
 

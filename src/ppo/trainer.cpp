@@ -830,7 +830,8 @@ int trainer_run(const TrainerConfig &config, Comm &comm) {
     trainer.policy.inference_head_on_tensor_cores = config.runtime.inference_head_on_tensor_cores;
     trainer.flops = policy_matmul_flops_per_transition(shape, trainer.policy.fp8);
     inference_workspace_create(trainer.device, trainer.inference, shape, env_pool_batch_agent_count(trainer.pool));
-    rollout_buffer_create(trainer.device, trainer.rollout, trainer.pool, trainer.sizes.horizon, shape.sizes.action_count);
+    rollout_buffer_create(trainer.device, trainer.rollout, trainer.pool, config.env, trainer.sizes.horizon,
+                          shape.sizes.action_count);
     if (config.runtime.collection == Collection::collectors) {
         // auto: together the batches in GPU service are about as large as the batch the forward kernels run best at
         // (log replay: the rule stays that of the batch's self-play rows, so a production batch, 16,384 self-play and

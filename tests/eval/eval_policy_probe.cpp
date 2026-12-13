@@ -84,9 +84,11 @@ int main(int argc, char **argv) {
         policy_forward_inference_f32(device, policy, workspace, device_observations, nullptr, rows);
     }
     float *device_actions = gpu::device_alloc<float>(device, (size_t) rows * 2, "probe.actions");
-    SPC_CUDA(spc_eval_select_actions(device.stream, workspace.logits, rows, SPC_EVAL_ACTION_MEAN, eval_action_table(),
+    const SpcEvalActionTable table = eval_action_table(setup->env);
+    SPC_CUDA(spc_eval_select_actions(device.stream, workspace.logits, rows, SPC_EVAL_ACTION_MEAN, table,
                                      device_actions));
-    compare("logits", gpu::device_download(device, workspace.logits, (size_t) rows * 12), floats(*probe, "logits"));
+    compare("logits", gpu::device_download(device, workspace.logits, (size_t) rows * (size_t) table.class_count),
+            floats(*probe, "logits"));
     compare("values", gpu::device_download(device, workspace.values, (size_t) rows), floats(*probe, "values"));
     compare("actions", gpu::device_download(device, device_actions, (size_t) rows * 2), floats(*probe, "actions"));
     gpu::device_close(device);

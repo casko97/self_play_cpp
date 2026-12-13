@@ -9,7 +9,7 @@ namespace spc::reference {
 
 void eval_select_actions(const float *logits, int rows, int selection, const SpcEvalActionTable &table,
                          float *actions) {
-    constexpr int classes = SPC_EVAL_ACTION_CLASSES;
+    const int classes = table.class_count;
     for (int row = 0; row < rows; ++row) {
         const float *row_logits = logits + (size_t) row * classes;
         float values[16];
@@ -21,7 +21,7 @@ void eval_select_actions(const float *logits, int rows, int selection, const Spc
         for (int k = 0; k < 8; ++k) sum8[k] = values[k] + values[k + 8];
         for (int k = 0; k < 4; ++k) sum4[k] = sum8[k] + sum8[k + 4];
         const float sum = (sum4[0] + sum4[2]) + (sum4[1] + sum4[3]);
-        float probabilities[classes];
+        float probabilities[SPC_EVAL_ACTION_CLASSES_MAX];
         for (int k = 0; k < classes; ++k) probabilities[k] = values[k] / sum;
         float *out = actions + (size_t) row * 2;
         if (selection == SPC_EVAL_ACTION_MODE) {

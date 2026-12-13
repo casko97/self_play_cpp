@@ -55,6 +55,9 @@ struct AlpasimEgoObservation {
 struct AlpasimEgoState {
     double x = 0.0, y = 0.0, z = 0.0, heading = 0.0, vx = 0.0, vy = 0.0, yaw_rate = 0.0, accel_long = 0.0;
     std::optional<double> steering;
+    // ours (env.obs_measured_motion): the yaw rate and the longitudinal acceleration that AlpaSim's car really has, where
+    // the driver's yaw_rate, accel_long and steering are the commands'
+    double measured_yaw_rate = 0.0, measured_accel_long = 0.0;
 };
 struct AlpasimActorState {
     std::string actor_id;

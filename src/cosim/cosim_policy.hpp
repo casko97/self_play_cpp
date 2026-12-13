@@ -42,13 +42,14 @@ struct CosimPolicy {
     PolicyShape shape;                 // the trainer's shape of this run's network for the co-sim's observation layout
     ParamLayout layout;
     std::vector<float> params;         // flat parameters in layout order, from the run's model file
-    int action_count = 0;              // discrete classes (12)
+    int action_count = 0;              // discrete classes (12; 16 for a run with env.swerve_jerk_mps3)
     // torch.py Drive.action_table_physical: class k = (JERK_LONG[k / lat count], JERK_LAT[k % lat count]) in m/s^3,
-    // as float32; and the scales of discrete_probs_to_continuous_mean
+    // as float32, and a run's swerves behind them (sim_discrete_action_jerks); and the scales of
+    // discrete_probs_to_continuous_mean
     std::vector<float> action_table_physical;  // [action_count][2]
     float action_long_neg_scale = 0.0f;        // -JERK_LONG[0]
     float action_long_pos_scale = 0.0f;        // JERK_LONG[last]
-    float action_lat_scale = 0.0f;             // JERK_LAT[last]
+    float action_lat_scale = 0.0f;             // JERK_LAT[last], or the swerves' jerk (sim_jerk_lat_scale)
 };
 
 // One slot encoder's pool winners: for every slot, how many of the encoder's output features took their maximum

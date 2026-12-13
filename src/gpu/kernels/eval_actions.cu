@@ -9,17 +9,18 @@
 
 namespace eval_actions {
 
-constexpr int CLASSES = SPC_EVAL_ACTION_CLASSES;
 constexpr int K = 16;              // the tensor-core instruction's K: the classes, zero-padded
 constexpr int ROWS_PER_WARP = 16;  // its M
 constexpr int WARPS = 4;
 constexpr int THREADS = WARPS * 32;
-static_assert(CLASSES <= K && CLASSES > K / 2, "the softmax below is PyTorch's for a warp of 16 lanes");
+static_assert(SPC_EVAL_ACTION_CLASSES > K / 2 && SPC_EVAL_ACTION_CLASSES_MAX == K,
+              "the softmax below is PyTorch's for a warp of 16 lanes");
 
 // PyTorch's softmax_warp_forward (aten/src/ATen/native/cuda/PersistentSoftmax.cuh) for one row of CLASSES values:
 // log2_elements 4, so WARP_SIZE 16 and one element per lane; lanes past the classes hold -inf, whose exponential is 0.
 // Its warp_reduce adds with __shfl_xor over the offsets 8, 4, 2, 1; every lane ends with the same sum, which is
 // computed here as lane 0's tree.
+template <int CLASSES>
 __device__ __forceinline__ void softmax_row(const float *__restrict__ logits, float probabilities[CLASSES]) {
     float values[K];
 #pragma unroll
@@ -41,6 +42,7 @@ __device__ __forceinline__ void softmax_row(const float *__restrict__ logits, fl
     for (int k = 0; k < CLASSES; k++) probabilities[k] = values[k] / sum;
 }
 
+template <int CLASSES>
 __global__ void __launch_bounds__(THREADS)
 select_kernel(const float *__restrict__ logits, int rows, int selection, SpcEvalActionTable table,
               float *__restrict__ actions) {
@@ -54,7 +56,7 @@ select_kernel(const float *__restrict__ logits, int rows, int selection, SpcEval
         const int row = first_row + lane;
         float probabilities[CLASSES];
         if (row < rows) {
-            softmax_row(logits + (int64_t) row * CLASSES, probabilities);
+            softmax_row<CLASSES>(logits + (int64_t) row * CLASSES, probabilities);
         } else {
 #pragma unroll
             for (int k = 0; k < CLASSES; k++) probabilities[k] = 0.0f;
@@ -123,13 +125,19 @@ select_kernel(const float *__restrict__ logits, int rows, int selection, SpcEval
 extern "C" int spc_eval_select_actions(spc_stream_t stream, const float *logits, int32_t rows, int32_t selection,
                                        SpcEvalActionTable table, float *actions_out) {
     if (rows <= 0 || logits == nullptr || actions_out == nullptr
-        || (selection != SPC_EVAL_ACTION_MEAN && selection != SPC_EVAL_ACTION_MODE)) {
+        || (selection != SPC_EVAL_ACTION_MEAN && selection != SPC_EVAL_ACTION_MODE)
+        || (table.class_count != SPC_EVAL_ACTION_CLASSES && table.class_count != SPC_EVAL_ACTION_CLASSES_MAX)) {
         return cudaErrorInvalidValue;
     }
     using namespace eval_actions;
     const int64_t warps = ((int64_t) rows + ROWS_PER_WARP - 1) / ROWS_PER_WARP;
     const unsigned grid = (unsigned) ((warps + WARPS - 1) / WARPS);
-    select_kernel<<<grid, THREADS, 0, stream>>>(logits, rows, selection, table, actions_out);
+    if (table.class_count == SPC_EVAL_ACTION_CLASSES) {
+        select_kernel<SPC_EVAL_ACTION_CLASSES><<<grid, THREADS, 0, stream>>>(logits, rows, selection, table, actions_out);
+    } else {
+        select_kernel<SPC_EVAL_ACTION_CLASSES_MAX><<<grid, THREADS, 0, stream>>>(logits, rows, selection, table,
+                                                                                actions_out);
+    }
     return cudaGetLastError();
 }
 
@@ -140,15 +148,15 @@ namespace eval_replay {
 
 constexpr int THREADS = 128;
 
+template <int CLASSES>
 __global__ void policy_outputs_kernel(const float *__restrict__ logits, int rows, int round_probs_to_bf16,
                                       float *__restrict__ probs_out, float *__restrict__ entropy_out,
                                       float *__restrict__ class_out) {
     const int row = blockIdx.x * THREADS + threadIdx.x;
     if (row >= rows) return;
-    using eval_actions::CLASSES;
     const float *row_logits = logits + (int64_t) row * CLASSES;
     float probabilities[CLASSES];
-    eval_actions::softmax_row(row_logits, probabilities);
+    eval_actions::softmax_row<CLASSES>(row_logits, probabilities);
     float max_value = row_logits[0];
     for (int k = 1; k < CLASSES; k++) max_value = max_value < row_logits[k] ? row_logits[k] : max_value;
     float sum = 0.0f;
@@ -232,15 +240,22 @@ __global__ void pool_winner_kernel(const float *__restrict__ encoded, int rows, 
 
 }  // namespace eval_replay
 
-extern "C" int spc_eval_policy_outputs(spc_stream_t stream, const float *logits, int32_t rows,
+extern "C" int spc_eval_policy_outputs(spc_stream_t stream, const float *logits, int32_t rows, int32_t class_count,
                                        int32_t round_probs_to_bf16, float *probs_out, float *entropy_out,
                                        float *class_out) {
-    if (rows <= 0 || logits == nullptr || probs_out == nullptr || entropy_out == nullptr || class_out == nullptr) {
+    if (rows <= 0 || logits == nullptr || probs_out == nullptr || entropy_out == nullptr || class_out == nullptr
+        || (class_count != SPC_EVAL_ACTION_CLASSES && class_count != SPC_EVAL_ACTION_CLASSES_MAX)) {
         return cudaErrorInvalidValue;
     }
-    const unsigned grid = (unsigned) ((rows + eval_replay::THREADS - 1) / eval_replay::THREADS);
-    eval_replay::policy_outputs_kernel<<<grid, eval_replay::THREADS, 0, stream>>>(logits, rows, round_probs_to_bf16,
-                                                                                  probs_out, entropy_out, class_out);
+    using namespace eval_replay;
+    const unsigned grid = (unsigned) ((rows + THREADS - 1) / THREADS);
+    if (class_count == SPC_EVAL_ACTION_CLASSES) {
+        policy_outputs_kernel<SPC_EVAL_ACTION_CLASSES><<<grid, THREADS, 0, stream>>>(
+            logits, rows, round_probs_to_bf16, probs_out, entropy_out, class_out);
+    } else {
+        policy_outputs_kernel<SPC_EVAL_ACTION_CLASSES_MAX><<<grid, THREADS, 0, stream>>>(
+            logits, rows, round_probs_to_bf16, probs_out, entropy_out, class_out);
+    }
     return cudaGetLastError();
 }
 

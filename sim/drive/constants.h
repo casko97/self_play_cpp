@@ -113,6 +113,34 @@ static const float ACCEL_LAT_LIMIT[2] = {-4.0f, 4.0f};
 #define NUM_JERK_LAT_ACTIONS 3
 static const float JERK_LONG[NUM_JERK_LONG_ACTIONS] = {-15.0f, -4.0f, 0.0f, 4.0f};
 static const float JERK_LAT[NUM_JERK_LAT_ACTIONS] = {-4.0f, 0.0f, 4.0f};
+// Ours (env.swerve_jerk_mps3; sim/README.md "The car's options"): four classes more behind the product of the two tables,
+// the key's lateral jerk to the right and to the left, with each of these longitudinal jerks
+#define NUM_SWERVE_JERK_LONG 2
+#define NUM_SWERVE_ACTIONS (2 * NUM_SWERVE_JERK_LONG)
+static const float SWERVE_JERK_LONG[NUM_SWERVE_JERK_LONG] = {-15.0f, 0.0f};
+
+// The car's options (ours, not the reference's; user, 2026-12-13; sim/README.md "The car's options"). Each is an env key
+// that is off by default; then nothing is drawn and move_dynamics computes the reference's bits.
+// What a car can do is drawn per agent and episode and told, one observation column each behind the braking limit's:
+// the largest steering angle ~ U(this, env.steer_limit_random_max_rad), the largest lateral acceleration ~
+// U(ACCEL_LAT_LIMIT[1], env.lateral_limit_random_max_mps2)
+#define STEER_LIMIT_RANDOM_MIN_RAD 0.5f
+// How a car answers is drawn and hidden. The rear axle lies U(this, env.rear_axle_random_max_ratio) of the length behind
+// the box centre; without reward_randomization at the second value, nuPlan's 0.282 and AlpaSim's egos'
+#define REAR_AXLE_RATIO_RANDOM_MIN 0.25f
+#define REAR_AXLE_RATIO_EVAL 0.28f
+// env.steer_offset_random_max_rad: now and then the wheels stand off the commanded angle for a moment, as on the dirt
+// patches of CARLA's ControlLoss. The rate at which it starts, how long it lasts, and the lateral acceleration it is
+// worth at most (an angle that is a nudge in town would throw a car off a highway)
+#define STEER_OFFSET_STARTS_PER_S (1.0f / 60.0f)
+#define STEER_OFFSET_MIN_S 0.3f
+#define STEER_OFFSET_MAX_S 0.6f
+#define STEER_OFFSET_MAX_ACCEL_MPS2 3.0f
+
+// env.grip_circle without reward_randomization (the evaluations): the circle's radius is at least a dry road's grip. The
+// 5 m/s^2 that the reference's car brakes with there is a choice and not its tyres; as a radius it would be a wet road's
+// and take from the car what the reference's can do at once, 5 m/s^2 of braking and 4 of cornering
+#define GRIP_EVAL_MPS2 8.0f
 
 // exported for alpasim-training, which reads the steering obs normalizer as STEERING_VALUES[-1]
 #define NUM_STEERING_ACTIONS 9
@@ -288,6 +316,9 @@ static const int ROAD_OFFSETS[ROAD_QUERY_CELL_COUNT][2]
 #define TL_ALWAYS_GREEN_PROB 0.05f
 
 #define EGO_FEATURES 11
+// Ours (env.obs_measured_motion; sim/README.md "The car's options"): columns behind the ego's for what the car really
+// does, beside the steering and the accelerations it commands: yaw rate, longitudinal and lateral acceleration
+#define MEASURED_MOTION_OBS_FEATURES 3
 #define LANE_FEATURES 9
 #define LANE_SPEED_LIMIT_FEATURES 1 // the lane's speed limit, after the LANE_FEATURES columns
 #define LANE_ROW_FEATURES (LANE_FEATURES + LANE_SPEED_LIMIT_FEATURES)
@@ -327,6 +358,10 @@ static const int ROAD_OFFSETS[ROAD_QUERY_CELL_COUNT][2]
 // env.brake_limit_random_max_mps2 an agent's strongest braking is drawn per episode from -ACCEL_LONG_LIMIT[0] up to
 // that value, and its observation has this many columns for it after the reward coefficients
 #define BRAKE_LIMIT_OBS_FEATURES 1
+// Ours (sim/README.md "The car's options"): the columns behind it for the largest steering angle and the largest lateral
+// acceleration, each with its key
+#define STEER_LIMIT_OBS_FEATURES 1
+#define LATERAL_LIMIT_OBS_FEATURES 1
 
 // Indices into Agent.metrics_array; NUM_METRICS is the slot count, slots 11 and 15 are unused
 #define NUM_METRICS 18

@@ -7,6 +7,7 @@
 // that everything else must agree bit for bit: the route's set-up, every observation row, every reply, the shadow
 // env's state after every tick, the telemetry file, the world log's arrays and the replay. The offset calibration's
 // least squares are the one tolerance (numpy's lstsq against the normal equations, cosim_bridge.hpp).
+#include "cosim/alpasim_bridge.hpp"
 #include "cosim/cosim_bridge.hpp"
 #include "cosim/cosim_npz.hpp"
 #include "cosim/cosim_numeric.hpp"
@@ -800,7 +801,7 @@ TEST_CASE(the_settings_come_from_the_environment_with_the_reference_checks) {
     for (const char *name : {"COSIM_MAX_SPEED_MPS", "COSIM_ZERO_PARTNER_STOPPED_TIME", "COSIM_VRU_SIZE_PAD_M",
                              "COSIM_OBS_SLOTS_PARTNERS_N", "COSIM_PEDAL_YELLOW_MARGIN", "COSIM_PEDAL_REVERSE",
                              "COSIM_SLIP_FORWARD_ONLY", "COSIM_STOP_SIGN_LANE_LINES", "COSIM_BRAKE_LIMIT_MPS2",
-                             "COSIM_ACCEL_LIMIT_MPS2", "COSIM_GOAL_RADIUS_M", "COSIM_TWO_WHEELER_SIZE_PAD_M", "COSIM_PERCEIVED_SIZE_MARGIN_M",
+                             "COSIM_STEER_LIMIT_RAD", "COSIM_LATERAL_LIMIT_MPS2", "COSIM_ACCEL_LIMIT_MPS2", "COSIM_GOAL_RADIUS_M", "COSIM_TWO_WHEELER_SIZE_PAD_M", "COSIM_PERCEIVED_SIZE_MARGIN_M",
                              "COSIM_STANDSTILL_JERK_DEADBAND_MPS3", "COSIM_TOWN_BIN_DIR",
                              "COSIM_TELEMETRY", "COSIM_OBS_HTML", "COSIM_OBS_HTML_RENDER", "COSIM_OBS_HTML_MAX_STEPS",
                              "COSIM_OBS_HTML_MAX_PARTS", "COSIM_OBS_HTML_COMPACT", "COSIM_WORLD_LOG", "COSIM_DEVICE"}) {
@@ -820,6 +821,8 @@ TEST_CASE(the_settings_come_from_the_environment_with_the_reference_checks) {
     CHECK(!defaults->slip_forward_only);        // the reference: the travel heading at every speed
     CHECK(!defaults->stop_sign_lane_lines);     // the reference: the trigger volume's reported width
     CHECK(!defaults->brake_limit_mps2);         // the reference: every agent brakes at 5 m/s^2 and is not told
+    CHECK(!defaults->steer_limit_rad);          // the reference: 0.55 rad
+    CHECK(!defaults->lateral_limit_mps2);       // the reference: 4 m/s^2
     CHECK(!defaults->accel_limit_mps2);         // the reference: C_acc 1, a positive cap of 2.5 m/s^2
     CHECK(!defaults->goal_radius_m);            // the reference: 10 m
     CHECK_EQ(defaults->perceived_size_margin_m, 0.2);         // the reference's COSIM_EVAL_OVERRIDES
@@ -920,6 +923,21 @@ TEST_CASE(the_settings_come_from_the_environment_with_the_reference_checks) {
         CHECK(refused_settings.error().starts_with("COSIM_BRAKE_LIMIT_MPS2"));
     }
     ::unsetenv("COSIM_BRAKE_LIMIT_MPS2");
+    ::setenv("COSIM_STEER_LIMIT_RAD", "0.83", 1);
+    ::setenv("COSIM_LATERAL_LIMIT_MPS2", "7", 1);
+    auto with_limits = spc::cosim_settings_from_environment(towns);
+    REQUIRE(with_limits.has_value());
+    REQUIRE(with_limits->steer_limit_rad.has_value() && with_limits->lateral_limit_mps2.has_value());
+    CHECK_EQ(*with_limits->steer_limit_rad, 0.83);
+    CHECK_EQ(*with_limits->lateral_limit_mps2, 7.0);
+    CHECK(!with_limits->brake_limit_mps2);
+    ::setenv("COSIM_LATERAL_LIMIT_MPS2", "", 1);
+    ::setenv("COSIM_STEER_LIMIT_RAD", "0", 1);
+    auto refused_steer = spc::cosim_settings_from_environment(towns);
+    REQUIRE(!refused_steer.has_value());
+    CHECK_EQ(refused_steer.error(), std::string("COSIM_STEER_LIMIT_RAD must be a positive number of rad, got '0'"));
+    ::unsetenv("COSIM_STEER_LIMIT_RAD");
+    ::unsetenv("COSIM_LATERAL_LIMIT_MPS2");
     ::setenv("COSIM_ACCEL_LIMIT_MPS2", "3.75", 1);
     auto with_accel = spc::cosim_settings_from_environment(towns);
     REQUIRE(with_accel.has_value());
@@ -1085,6 +1103,136 @@ TEST_CASE(the_policy_is_told_the_braking_limit_of_the_carla_car) {
     REQUIRE(rows->front().size() == static_cast<size_t>(layout.row_float_count));
     const size_t column = static_cast<size_t>(layout.ego_feature_count + 18);
     CHECK_NEAR(rows->front()[column], 2.0 * (7.0 - 5.0) / (11.0 - 5.0) - 1.0, 1e-6);
+}
+
+TEST_CASE(the_cars_limits_reach_the_shadow_envs_only_for_runs_that_were_told_them) {
+    // sim/README.md "The car's options" (ours). CARLA's are named (COSIM_STEER_LIMIT_RAD, COSIM_LATERAL_LIMIT_MPS2); the
+    // steering limits of nuPlan's and AlpaSim's cars are known, and a run that was trained with the key is told them
+    auto run = spc::config_load_run_settings(kGolden + "/run_reference");
+    REQUIRE(run.has_value());
+    spc::TrainerConfig config = run->config;
+    spc::CosimCarlaSettings carla;
+    carla.town_bin = "unused.bin";
+    spc::CosimNuplanSettings nuplan{.city_bin = "unused.bin", .dt = 0.1, .iterations = 149, .num_agents = 64, .env_overrides = {}};
+    spc::CosimAlpasimSettings alpasim;
+    alpasim.scene_bin = "unused.bin";
+    alpasim.ego_length_m = 5.0;
+    for (const auto &setup : {spc::cosim_carla_env_setup(config, carla), spc::cosim_nuplan_env_setup(config, nuplan),
+                              spc::cosim_alpasim_env_setup(config, alpasim)}) {
+        REQUIRE(setup.has_value());
+        CHECK_EQ(setup->cosim.steer_limit_rad, 0.0);
+        CHECK_EQ(setup->cosim.lateral_limit_mps2, 0.0);
+    }
+    carla.steer_limit_rad = 0.83;
+    auto untrained = spc::cosim_carla_env_setup(config, carla);
+    REQUIRE(!untrained.has_value());
+    CHECK(untrained.error().starts_with("COSIM_STEER_LIMIT_RAD=0.83 needs a run trained with env.steer_limit_random_max_rad"));
+
+    config.env.steer_limit_random_max_rad = {true, 0.85};
+    config.env.lateral_limit_random_max_mps2 = {true, 8.0};
+    carla.lateral_limit_mps2 = 7.0;
+    auto named = spc::cosim_carla_env_setup(config, carla);
+    REQUIRE(named.has_value());
+    CHECK_EQ(named->cosim.steer_limit_rad, 0.83);
+    CHECK_EQ(named->cosim.lateral_limit_mps2, 7.0);
+    carla.lateral_limit_mps2 = 3.5;
+    auto refused = spc::cosim_carla_env_setup(config, carla);
+    REQUIRE(!refused.has_value());
+    CHECK(refused.error().find("is outside the trained cornering range [4.0, 8.0] m/s^2") != std::string::npos);
+
+    auto city = spc::cosim_nuplan_env_setup(config, nuplan);
+    REQUIRE(city.has_value());
+    CHECK_EQ(city->cosim.steer_limit_rad, 0.85);  // its car steers by pi / 3: the top of the trained range
+    CHECK_EQ(city->cosim.lateral_limit_mps2, 0.0);
+    auto scene = spc::cosim_alpasim_env_setup(config, alpasim);
+    REQUIRE(scene.has_value());
+    // tan(0.667) / 2.85 m is AlpaSim's tightest curvature; the jerk model's car of 5 m has a wheelbase of 3 m
+    CHECK_NEAR(scene->cosim.steer_limit_rad, std::atan(std::tan(0.667) / 2.85 * 3.0), 1e-12);
+    CHECK_NEAR(spc::alpasim_steering(scene->cosim.steer_limit_rad, 3.0), 0.667, 1e-12);
+    alpasim.ego_length_m = 0.0;  // a setup without a scene's ego keeps the reference's
+    CHECK_EQ(spc::cosim_alpasim_env_setup(config, alpasim)->cosim.steer_limit_rad, 0.0);
+}
+
+TEST_CASE(a_run_with_the_cars_options_is_told_carlas_yaw_its_limits_and_what_the_car_does) {
+    // The whole shadow ego on three ticks of the golden route for a copy of the golden run that says it trained with the
+    // car's options: the car speeds up by 2 m/s^2 and turns by 10 degrees a second, its centre swinging sideways
+    const std::string run_dir = kOutput + "/car_options_run";
+    fs::remove_all(run_dir);
+    fs::create_directories(run_dir);
+    fs::copy_file(kModel, run_dir + "/final_model.safetensors");
+    fs::copy_file(kGolden + "/run_reference/config.yaml", run_dir + "/config.yaml");
+    std::string config_full = read_file(kGolden + "/run_reference/config_full.yaml");
+    const std::string anchor = "\n  max_speed_mps: null\n";
+    const size_t at = config_full.find(anchor);
+    REQUIRE(at != std::string::npos);
+    config_full.insert(at + anchor.size(), "  steer_limit_random_max_rad: 0.85\n  lateral_limit_random_max_mps2: 8.0\n"
+                                           "  rear_axle_random_max_ratio: 0.34\n  understeer_random_max_s2pm2: 0.002\n"
+                                           "  steer_lag_random_max_s: 0.3\n  accel_lag_random_max_s: 0.3\n"
+                                           "  steer_offset_random_max_rad: 0.07\n  obs_measured_motion: true\n");
+    {
+        std::ofstream file(run_dir + "/config_full.yaml", std::ios::binary);
+        file << config_full;
+        REQUIRE(file.good());
+    }
+    const std::vector<spc::JsonValue> messages = stream_messages();
+    spc::CosimSettings settings = settings_in(kOutput + "/car_options");
+    settings.obs_html_dir.clear();
+    settings.world_log_dir.clear();
+    settings.steer_limit_rad = 0.83;
+    settings.lateral_limit_mps2 = 7.0;
+    auto rows = std::make_shared<std::vector<std::vector<float>>>();
+    auto created = spc::ShadowEgo::create(run_dir + "/final_model.safetensors", "route_car_options", settings,
+                                          [rows](std::span<const float> row, bool) {
+                                              rows->emplace_back(row.begin(), row.end());
+                                              spc::CosimPolicyStep step;
+                                              step.action = {0.5f, 1.0f};  // 2 and 4 m/s^3
+                                              step.action_index = 0;
+                                              return step;
+                                          });
+    if (!created) std::printf("ShadowEgo::create: %s\n", created.error().c_str());
+    REQUIRE(created.has_value());
+    spc::ShadowEgo &shadow = **created;
+    auto route = spc::cosim_route_from_json(*spc::json_find(messages[0], "route"));
+    REQUIRE(route.has_value());
+    REQUIRE(shadow.init_route(*route).has_value());
+    auto snapshot = spc::cosim_snapshot_from_json(*spc::json_find(messages[1], "snapshot"));
+    REQUIRE(snapshot.has_value());
+    snapshot->partners.clear();
+    snapshot->ego_gear = 1;
+    const double yaw_rad = snapshot->ego[3] * std::numbers::pi / 180.0;
+    constexpr double kTickS = 0.05, kSwingMps = 0.3;
+    REQUIRE(route->tick_dt == kTickS);
+    for (int tick = 0; tick < 4; ++tick) {
+        const double speed = 8.0 + 2.0 * kTickS * tick;
+        snapshot->ego[4] = speed * std::cos(yaw_rad) - kSwingMps * std::sin(yaw_rad);
+        snapshot->ego[5] = speed * std::sin(yaw_rad) + kSwingMps * std::cos(yaw_rad);
+        snapshot->ego[7] = -10.0;  // degrees a second; CARLA's y axis is mirrored, so this is a turn to the left here
+        auto stepped = shadow.step(*snapshot);
+        if (!stepped) std::printf("step: %s\n", stepped.error().c_str());
+        REQUIRE(stepped.has_value());
+        const spc::CarlaBinState bin = shadow.transform().state_to_bin(
+            snapshot->ego[0], snapshot->ego[1], snapshot->ego[2], snapshot->ego[3], snapshot->ego[4], snapshot->ego[5],
+            snapshot->ego[7], snapshot->ego[8], snapshot->ego[9], route->ego.box_z, route->ego.extent[2]);
+        CHECK_EQ(shadow.told_heading_rad(), bin.heading);  // no slip, though the command steers from the second tick on
+        CHECK_NEAR(shadow.measured_yaw_rate_radps(), 10.0 * std::numbers::pi / 180.0, 1e-12);
+        CHECK_NEAR(shadow.measured_accel_mps2(), tick == 0 ? 0.0 : 2.0, 1e-9);
+    }
+    REQUIRE(rows->size() == 4);
+    const SimEnvConfig &env = shadow.env_config();
+    const spc::ObservationLayout layout = spc::observation_layout(env);
+    const std::vector<float> &row = rows->back();
+    REQUIRE(row.size() == static_cast<size_t>(layout.row_float_count));
+    const auto ego_columns = static_cast<size_t>(layout.ego_feature_count);
+    CHECK_EQ(layout.ego_feature_count, 14);
+    CHECK_NEAR(row[0] * env.obs_norm_speed_mps, 8.3, 1e-4);  // along the car, without the centre's swing
+    CHECK_NEAR(row[4] * 5.0, 3 * 2.0 * kTickS, 1e-5);        // the commands: three ticks of 2 and 4 m/s^3 ...
+    CHECK_NEAR(row[5] * 4.0, 3 * 4.0 * kTickS, 0.05);        // (a held steering asks for more as the speed grows)
+    CHECK_NEAR(row[ego_columns - 3], 10.0 * std::numbers::pi / 180.0, 1e-6);  // ... and what the car does
+    CHECK_NEAR(row[ego_columns - 2] * 5.0, 2.0, 1e-5);
+    CHECK_NEAR(row[ego_columns - 1] * 4.0, 8.3 * 10.0 * std::numbers::pi / 180.0, 1e-4);
+    CHECK_NEAR(row[ego_columns + 18], 2.0 * 0.33 / 0.35 - 1.0, 1e-5);  // no braking limit's column in this run
+    CHECK_NEAR(row[ego_columns + 19], 0.5, 1e-6);
+    REQUIRE(shadow.finish().has_value());
 }
 
 TEST_CASE(an_acceleration_cap_reaches_the_shadow_env_as_c_acc_only_within_the_trained_range) {

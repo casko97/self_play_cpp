@@ -215,6 +215,7 @@ class AlpasimDriver {
     std::unique_ptr<RouteGoalWindow> goal_window_;
     // TeacherDriver's per-session state
     std::optional<int64_t> previous_time_now_us_;
+    double previous_forward_speed_ = 0.0;  // at that tick, for the measured acceleration
     double accel_long_state_ = 0.0, accel_lat_state_ = 0.0, steering_state_ = 0.0;
     std::optional<AlpasimAppliedCommand> applied_command_;  // correct_commands: AlpaSim's lags, from the first step on
     std::optional<CosimObsReplay> obs_replay_;

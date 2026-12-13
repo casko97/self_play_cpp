@@ -155,7 +155,7 @@
         const VEHICLE_COLORS = ["#681D00","#1F77B4","#FF7F0E","#2CA02C","#9467BD","#8C564B","#D47CBA","#BCBD22","#17BECF","#AEC7E8","#FFBB78","#98DF8A","#FF9896","#C5B0D5","#C49C94","#F7B6D2","#DBDB8D","#9EDAE5"];
         const COEF_LABELS = ["goal radius","goal speed","collision","offroad","comfort","lane align","vel align","lane center","center bias","velocity","reverse","stop line","timestep","overspeed","throttle","steer","acc","speed"];
         const REWARD_LABELS = ["collision","offroad","red light","stop sign","goal","lane align","lane center","comfort","velocity","timestep","reverse","overspeed"];
-        const EGO_OBS_LABELS = ["speed","width","length","steer","accel lon","accel lat","lane dist","lane angle (err/pi)","speed limit","stopped","lane curvature"];
+        const EGO_OBS_LABELS = ["speed","width","length","steer","accel lon","accel lat","lane dist","lane angle (err/pi)","speed limit","stopped","lane curvature","real yaw rate","real accel lon","real accel lat"];
         const EGO_COND_LABELS = ["goal radius","goal speed","collision","offroad","comfort","lane align","vel align","lane center","center bias","velocity","reverse","stop line","timestep","overspeed","C_throttle","C_steer","C_acc","C_vel","brake limit"];
         const JLONG = [-15,-4,0,4], JLAT = [-4,0,4];
         const DYNAMIC_EXPERT_COLOR = "#c4c8cf";
@@ -606,7 +606,7 @@ self.onmessage = async event => {
                 ['metrics-grid', null, true, METRIC_LABELS],
                 ['reward-grid', 'reward-header', C.rewards_f32, ["return (cum)","total (step)"].concat(REWARD_LABELS.slice(0, Math.max(0, F.rf - 1)))],
                 ['ego-obs-grid', 'ego-obs-header', C.obs, padLabels(EGO_OBS_LABELS, H.ego_dim, 'ego')],
-                ['cond-obs-grid', 'cond-obs-header', C.obs && H.reward_conditioning, padLabels(EGO_COND_LABELS, H.reward_coef_count, 'coef')],
+                ['cond-obs-grid', 'cond-obs-header', C.obs && H.reward_conditioning, padLabels(H.limit_labels ? EGO_COND_LABELS.slice(0, 18).concat(H.limit_labels) : EGO_COND_LABELS, H.reward_coef_count, 'coef')],
                 ['coef-grid', 'coef-header', C.coefs_f32, COEF_LABELS.slice(0, F.cf)],
             ].map(([gridId, headerId, shown, labels]) => {
                 const grid = document.getElementById(gridId);
@@ -623,7 +623,14 @@ self.onmessage = async event => {
                 html += `<div class="heat" style="grid-template-columns:auto repeat(${cols.length},1fr)">`;
                 html += '<div class="heat-lab"></div>' + cols.map(v=>`<div class="heat-lab">${v.toFixed(1)}</div>`).join('');
                 for (let r=0;r<rows.length;r++) { html += `<div class="heat-lab">${rows[r].toFixed(1)}</div>`; for (let cI=0;cI<cols.length;cI++) html += '<div class="heat-cell"></div>'; }
-                html += '</div><div class="heat-cap">jerk_long &#8595; / jerk_lat &#8594;</div>';
+                html += '</div>';
+                if (H.swerve_jerk) {
+                    // the four classes behind the grid's (env.swerve_jerk_mps3): the swerves to the right and to the left
+                    html += '<div class="heat" style="grid-template-columns:auto repeat(2,1fr)"><div class="heat-lab"></div>' + [-H.swerve_jerk, H.swerve_jerk].map(v=>`<div class="heat-lab">${v.toFixed(1)}</div>`).join('');
+                    for (const jerkLong of [-15, 0]) html += `<div class="heat-lab">${jerkLong.toFixed(1)}</div><div class="heat-cell"></div><div class="heat-cell"></div>`;
+                    html += '</div>';
+                }
+                html += '<div class="heat-cap">jerk_long &#8595; / jerk_lat &#8594;</div>';
                 if (C.action_index && actionDims === 2) {
                     // continuous env driven by the distribution mean: the grid highlights the argmax, these are the executed values
                     labels = ["jerk_long","jerk_lat"];
@@ -669,7 +676,7 @@ self.onmessage = async event => {
                 }
                 for (let i=0;i<refs.acts.length;i++) {
                     const clip = C.clipped_action[ab+i];
-                    const scaled = i===0 ? (clip < 0 ? clip*15 : clip*4) : clip*4;
+                    const scaled = i===0 ? (clip < 0 ? clip*15 : clip*4) : clip*(H.swerve_jerk || 4);
                     refs.acts[i].textContent = scaled.toFixed(2) + ' / ' + clip.toFixed(2);
                 }
                 return;
@@ -677,7 +684,7 @@ self.onmessage = async event => {
             for (let i=0;i<refs.acts.length;i++) {
                 const raw = C.raw_action[ab+i], clip = C.clipped_action[ab+i];
                 let scaled = clip;
-                if (H.action_type === "continuous") scaled = i===0 ? (clip < 0 ? clip*15 : clip*4) : clip*4;
+                if (H.action_type === "continuous") scaled = i===0 ? (clip < 0 ? clip*15 : clip*4) : clip*(H.swerve_jerk || 4);
                 refs.acts[i].textContent = scaled.toFixed(2) + ' / ' + raw.toFixed(2);
             }
             if (C.policy_mean) { for (let i=0;i<refs.means.length;i++){ refs.means[i].textContent = C.policy_mean[ab+i].toFixed(3); refs.stds[i].textContent = C.policy_std[ab+i].toFixed(3); } refs.polLp.textContent = C.policy_log_prob[s].toFixed(3); }

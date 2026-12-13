@@ -331,11 +331,26 @@ ReplayLayout replay_layout(const EvalReplayCapture &env, const EvalReplayPolicy 
     field("num_goals", std::to_string(config.num_goals));
     field("reward_conditioning", config.reward_conditioning ? "true" : "false");
     field("obs_slots_partners_n", std::to_string(config.obs_slots_partners_n));
-    field("ego_dim", std::to_string(features.ego));
-    // the page reads this many columns after the ego's: the coefficients, and the braking limit's where it is drawn
-    // (env.brake_limit_random_max_mps2, sim_observation_layout's reward_coefficient_count)
+    // the ego's columns (with env.obs_measured_motion three more), then this many of the coefficients and the drawn
+    // limits (sim_observation_layout)
+    SimObservationLayout layout{};
+    sim_observation_layout(&config, &layout);
+    field("ego_dim", std::to_string(layout.ego_feature_count));
     field("reward_coef_count",
-          std::to_string(features.reward_coefs + (config.brake_limit_random_max_mps2.has_value ? 1 : 0)));
+          std::to_string(config.reward_conditioning ? layout.reward_coefficient_count : features.reward_coefs));
+    // only for a run with the car's options (sim/README.md): the names of the drawn limits' columns, which the page
+    // otherwise takes for the braking limit's alone, and the swerves' jerk
+    if (config.steer_limit_random_max_rad.has_value || config.lateral_limit_random_max_mps2.has_value) {
+        std::string labels;
+        const auto add = [&labels](bool drawn, std::string_view label) {
+            if (drawn) labels += std::format("{}{}", labels.empty() ? "" : ",", json_text(label));
+        };
+        add(config.brake_limit_random_max_mps2.has_value, "brake limit");
+        add(config.steer_limit_random_max_rad.has_value, "steer limit");
+        add(config.lateral_limit_random_max_mps2.has_value, "lateral limit");
+        field("limit_labels", std::format("[{}]", labels));
+    }
+    if (config.swerve_jerk_mps3.has_value) field("swerve_jerk", python_float_repr(config.swerve_jerk_mps3.value));
     field("partner_features", std::to_string(features.partner + features.partner_relative_velocity));
     field("lane_features", std::to_string(features.lane + features.lane_speed_limit));
     field("lane_speed_limit_idx", std::to_string(features.lane));

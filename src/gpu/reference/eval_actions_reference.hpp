@@ -8,7 +8,7 @@
 
 namespace spc::reference {
 
-// logits: [rows][SPC_EVAL_ACTION_CLASSES]; actions: [rows][2].
+// logits: [rows][table.class_count]; actions: [rows][2].
 void eval_select_actions(const float *logits, int rows, int selection, const SpcEvalActionTable &table,
                          float *actions);
 

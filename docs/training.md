@@ -99,6 +99,26 @@ to 0.86 throttle from 2.6 to 17 m/s. Its full run is `k_0162_1000` (3.0 on `k_01
 `k_0161_1000` (`docs/results.md`), but told 6.1 m/s² on CARLA it accelerates less than told 2.5, as `k_0161_1000` does
 told 3.75 (`eval/cosim/README.md`, "A higher cap makes the car slower"). The default stays null.
 
+The car's options (ours; user, 2026-12-13, to the plan of the vehicle dynamics report: "Ok implement it and execute the plan
+doing the 4 ablations individually and a 5th one combining all"; all off by default; `sim/README.md`, "The car's options") make the
+training car more like the evaluations' cars. Four groups, each a full run on `k_0162_1000`'s settings, and all of them in
+`k_0168_1000`:
+- `env.rear_axle_random_max_ratio=0.34`: the car turns about its rear axle, 0.25 to 0.34 of its length behind the box centre,
+  hidden (`k_0164_1000`). Why: five tight right turns of `k_0151_1000` touch the road edge with AlpaSim's car and pass with ours.
+- `env.steer_limit_random_max_rad=0.85`: its largest steering angle is drawn from 0.5 rad up to that, instead of 0.55, and told in
+  one more input (`k_0165_1000`). Why: on Town13 `k_0162_1000` is at the limit in 10 % of the ticks in tight turns.
+- `env.understeer_random_max_s2pm2=0.002 env.steer_lag_random_max_s=0.3 env.accel_lag_random_max_s=0.3
+  env.steer_offset_random_max_rad=0.07 env.obs_measured_motion=true`: the car turns less the faster it drives, answers late and
+  now and then steers off by itself, hidden, and the policy sees its real yaw rate and accelerations beside its commands,
+  three more inputs (`k_0166_1000`). Why: on AlpaSim this mismatch costs 13 of 400 scenes unless our driver cancels it with
+  AlpaSim's own parameters; the run succeeds if its score without that correction reaches the score with it.
+- `env.lateral_limit_random_max_mps2=8.0 env.swerve_jerk_mps3=15.0 env.grip_circle=true`: the largest lateral acceleration is
+  drawn from 4 m/s² up to that and told, four more actions swerve with 15 m/s³ (16 logits), and braking and cornering share the
+  grip that the told braking limit stands for (`k_0167_1000`). Why: a dodge of 2 m takes 1.3 s with the reference's 4 m/s³ and
+  4 m/s², 0.8 s with these.
+With a told limit the model has another input, so it is another model: its files load in the evaluations, which read the keys from
+the run's `config_full.yaml`. What each co-simulation tells such a run of its car is in `src/cosim/README.md`.
+
 `env.wreck_clear_share=<share>` (ours; user, 2026-12-13; default 0, the reference; `sim/README.md`, "Wrecks that are cleared")
 takes this share of self-play's wrecks off the road once another agent has waited for them: U(3, 20) s in all, slower than 1
 m/s, the wreck ahead within 10 m. A wreck is an agent that an infraction stopped; without the option it stands to the episode's

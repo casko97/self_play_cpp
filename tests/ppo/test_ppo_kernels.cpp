@@ -221,12 +221,9 @@ StepProblem make_step(gpu::Device &device, int rows, const std::vector<float> &r
     return problem;
 }
 
-}  // namespace
-
-TEST_CASE(rollout_step_samples_from_the_softmax_and_stores_the_step) {
+void check_rollout_step(const std::vector<float> &row_logits) {
     gpu::Device device;
     gpu::device_open(device, 0);
-    const std::vector<float> row_logits = {0.5f, -1.0f, 2.0f, 0.0f, -3.0f, 1.0f, 0.25f, -0.5f, 1.5f, -2.0f, 0.75f, 0.1f};
     const int rows = 200000;
     StepProblem problem = make_step(device, rows, row_logits, 31);
     SPC_CUDA(spc_rollout_step(device.stream, &problem.step));
@@ -336,6 +333,85 @@ TEST_CASE(rollout_step_samples_from_the_softmax_and_stores_the_step) {
         normalized_ok &= std::abs(normalized[row] - std::copysign(std::log1p(std::abs(raw)), raw)) < 1e-6f;
     }
     CHECK(normalized_ok);
+    gpu::device_close(device);
+}
+
+}  // namespace
+
+// The reference's 12 classes, the 16 of a policy with env.swerve_jerk_mps3, and a count without a kernel of its own
+TEST_CASE(rollout_step_samples_from_the_softmax_and_stores_the_step) {
+    const std::vector<float> row_logits = {0.5f,  -1.0f, 2.0f,  0.0f, -3.0f, 1.0f, 0.25f, -0.5f,
+                                           1.5f, -2.0f, 0.75f, 0.1f, 1.25f, 0.3f, -1.5f, 0.6f};
+    for (size_t classes : {size_t{12}, size_t{16}, size_t{9}}) {
+        check_rollout_step(std::vector<float>(row_logits.begin(), row_logits.begin() + (std::ptrdiff_t) classes));
+    }
+}
+
+// The policy loss against its formulas in double precision (gpu_api.h, SpcPolicyLoss): the gradient of every logit and
+// the four sums, for the class counts that have a kernel of their own (12 and 16) and one that has none.
+TEST_CASE(policy_loss_follows_its_formulas_for_every_class_count) {
+    gpu::Device device;
+    gpu::device_open(device, 0);
+    const int rows = 3001, transitions = 5000;
+    const double clip = 0.2, ent_coef = 0.01, mean_scale = 1.0 / rows, grad_weight = 0.5;
+    for (int classes : {12, 16, 9}) {
+        std::mt19937 rng((uint32_t) classes);
+        std::normal_distribution<float> normal(0.0f, 1.0f);
+        std::vector<float> logits((size_t) rows * classes), old_logprobs(transitions), advantages(transitions);
+        std::vector<int32_t> row_index(rows), actions(transitions);
+        for (float &value : logits) value = 1.5f * normal(rng);
+        for (int t = 0; t < transitions; ++t) {
+            actions[t] = (int32_t) (rng() % (uint32_t) classes);
+            old_logprobs[t] = -2.5f + 0.5f * normal(rng);
+            advantages[t] = normal(rng);
+        }
+        for (int row = 0; row < rows; ++row) row_index[row] = (row * 3 + 1) % transitions;
+        const std::vector<float> advantage_stats = {0.1f, 1.2f};
+        float *grad = gpu::device_alloc<float>(device, logits.size(), "grad_logits");
+        double *sums = gpu::device_alloc<double>(device, 4, "stat_sums");
+        gpu::device_upload(device, sums, std::vector<double>(4, 0.0));
+        const SpcPolicyLoss loss{
+            .logits = upload(device, logits, "logits"), .row_index = upload(device, row_index, "row_index"),
+            .actions = upload(device, actions, "actions"), .old_logprobs = upload(device, old_logprobs, "old_logprobs"),
+            .advantages = upload(device, advantages, "advantages"),
+            .advantage_stats = upload(device, advantage_stats, "advantage_stats"), .grad_logits_out = grad,
+            .partial_scratch = gpu::device_alloc<double>(device, (size_t) spc_reduce_partial_count(rows) * 4, "scratch"),
+            .stat_sums = sums, .row_count = rows, .action_count = classes, .clip_coef = (float) clip,
+            .ent_coef = (float) ent_coef, .mean_scale = (float) mean_scale, .grad_weight = (float) grad_weight};
+        SPC_CUDA(spc_ppo_policy_loss(device.stream, &loss));
+        const std::vector<float> actual = gpu::device_download(device, grad, logits.size());
+        const std::vector<double> actual_sums = gpu::device_download(device, sums, 4);
+
+        std::vector<double> expected_sums(4, 0.0), log_p(classes);
+        double worst = 0.0;
+        for (int row = 0; row < rows; ++row) {
+            const float *row_logits = &logits[(size_t) row * classes];
+            const int t = row_index[row], action = actions[t];
+            double total = 0.0, entropy = 0.0;
+            for (int k = 0; k < classes; ++k) total += std::exp((double) row_logits[k]);
+            for (int k = 0; k < classes; ++k) {
+                log_p[k] = row_logits[k] - std::log(total);
+                entropy -= std::exp(log_p[k]) * log_p[k];
+            }
+            const double advantage = ((double) advantages[t] - advantage_stats[0]) / ((double) advantage_stats[1] + 1e-8);
+            const double log_ratio = log_p[action] - old_logprobs[t], ratio = std::exp(log_ratio);
+            const double unclipped = -advantage * ratio, clipped = -advantage * std::clamp(ratio, 1.0 - clip, 1.0 + clip);
+            const bool inside = ratio >= 1.0 - clip && ratio <= 1.0 + clip;
+            const double grad_logprob = unclipped > clipped || inside ? -advantage * ratio : 0.0;
+            for (int k = 0; k < classes; ++k) {
+                const double p = std::exp(log_p[k]);
+                const double expected = mean_scale * grad_weight
+                                        * (grad_logprob * ((k == action ? 1.0 : 0.0) - p) + ent_coef * p * (log_p[k] + entropy));
+                worst = std::max(worst, std::abs(actual[(size_t) row * classes + k] - expected) / (mean_scale * grad_weight));
+            }
+            expected_sums[0] += std::max(unclipped, clipped) * mean_scale;
+            expected_sums[1] += entropy * mean_scale;
+            expected_sums[2] += (ratio - 1.0 - log_ratio) * mean_scale;
+            expected_sums[3] += std::abs(ratio - 1.0) > clip ? mean_scale : 0.0;
+        }
+        CHECK(worst < 2e-4);  // against gradients of up to about 60 at ratios of 20
+        for (int stat = 0; stat < 4; ++stat) CHECK_NEAR(actual_sums[stat], expected_sums[stat], 1e-5);
+    }
     gpu::device_close(device);
 }
 

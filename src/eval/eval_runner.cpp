@@ -53,21 +53,17 @@ void check_actions(const float *actions, int rows, const EvalSetup &setup, int b
 
 }  // namespace
 
-SpcEvalActionTable eval_action_table() {
-    int long_count = 0, lat_count = 0;
+SpcEvalActionTable eval_action_table(const SimEnvConfig &env) {
+    static_assert(SIM_DISCRETE_ACTIONS_MAX == SPC_EVAL_ACTION_CLASSES_MAX);
+    int long_count = 0;
     const float *jerk_long = sim_jerk_long_values(&long_count);
-    const float *jerk_lat = sim_jerk_lat_values(&lat_count);
-    SPC_CHECK(long_count * lat_count == SPC_EVAL_ACTION_CLASSES && sim_discrete_action_count() == SPC_EVAL_ACTION_CLASSES,
-              "{} x {} action classes, spc_eval_select_actions has {}", long_count, lat_count, SPC_EVAL_ACTION_CLASSES);
     SpcEvalActionTable table{};
-    sim_discrete_action_table(&table.normalized[0][0]);
-    for (int k = 0; k < SPC_EVAL_ACTION_CLASSES; ++k) {
-        table.physical[k][0] = jerk_long[k / lat_count];
-        table.physical[k][1] = jerk_lat[k % lat_count];
-    }
+    table.class_count = sim_discrete_action_count(&env);
+    sim_discrete_action_table(&env, &table.normalized[0][0]);
+    sim_discrete_action_jerks(&env, &table.physical[0][0]);
     table.long_negative_scale = -jerk_long[0];
     table.long_positive_scale = jerk_long[long_count - 1];
-    table.lateral_scale = jerk_lat[lat_count - 1];
+    table.lateral_scale = sim_jerk_lat_scale(&env);
     return table;
 }
 
@@ -82,7 +78,7 @@ void eval_load_policy(gpu::Device &device, Policy &policy, const EvalSetup &setu
 
 EvalRunResult eval_run(gpu::Device &device, const Policy &policy, const EvalSetup &setup, bool pin_workers,
                        const EvalProgress &progress) {
-    const SpcEvalActionTable table = eval_action_table();
+    const SpcEvalActionTable table = eval_action_table(setup.env);
     const int selection = setup.action_selection == EvalActionSelection::mode ? SPC_EVAL_ACTION_MODE
                                                                                : SPC_EVAL_ACTION_MEAN;
     EvalPool *pool = eval_pool_create(setup.env, {.windows = setup.windows,
@@ -344,7 +340,7 @@ std::vector<EvalReplayEpisode> eval_render_failures(gpu::Device &device, const P
     const int64_t agents_per_batch = static_cast<int64_t>(setup.worker_count) * setup.env.num_agents;  // as recorded
     const int classes = policy.shape.sizes.action_count;
     const int row_floats = policy.shape.observation.row_float_count;
-    const SpcEvalActionTable table = eval_action_table();
+    const SpcEvalActionTable table = eval_action_table(setup.env);
     const int selection = setup.action_selection == EvalActionSelection::mode ? SPC_EVAL_ACTION_MODE
                                                                                : SPC_EVAL_ACTION_MEAN;
     // softmax of the logits outside the autocast: in bfloat16 when the heads compute in bfloat16
@@ -463,8 +459,8 @@ std::vector<EvalReplayEpisode> eval_render_failures(gpu::Device &device, const P
                 policy_forward_inference_f32(device, policy, workspace, device_observations, nullptr, inference_rows);
                 SPC_CUDA(spc_eval_select_actions(device.stream, workspace.logits, inference_rows, selection, table,
                                                  device_actions));
-                SPC_CUDA(spc_eval_policy_outputs(device.stream, workspace.logits, pool_rows, round_probs_to_bf16,
-                                                 device_probs, device_entropy, device_classes));
+                SPC_CUDA(spc_eval_policy_outputs(device.stream, workspace.logits, pool_rows, classes,
+                                                 round_probs_to_bf16, device_probs, device_entropy, device_classes));
                 PolicyFrame frame;
                 for (const PooledEncoder &pooled_encoder : pooled) {
                     eval_pool_winner_counts(device, policy, pooled_encoder.encoder_idx, device_observations, pool_rows,

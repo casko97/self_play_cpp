@@ -69,7 +69,10 @@ Leaderboard 2.0 is otherwise a partner of its own beside the vehicle (default 1;
 VehicleOpensDoorTwoWays, which CARLA's bounding boxes do not show). One of the server's does too:
 `COSIM_BRAKE_LIMIT_MPS2` (not in the reference; unset: its 5 m/s^2) tells a run trained with
 `env.brake_limit_random_max_mps2` what its car can brake and lets the shadow env brake that hard (`src/cosim/README.md`;
-CARLA's cars brake at about 7 m/s^2 at full pedal, "What CARLA 0.9.15's vehicles brake at full pedal" below), and
+CARLA's cars brake at about 7 m/s^2 at full pedal, "What CARLA 0.9.15's vehicles brake at full pedal" below),
+`COSIM_STEER_LIMIT_RAD` and `COSIM_LATERAL_LIMIT_MPS2` (not in the reference; unset: its 0.55 rad and 4 m/s^2) are the same for
+how far its car steers and how hard it corners, for a run trained with those limits drawn (`src/cosim/README.md`, "What a run
+with the car's options is told"), and
 `COSIM_ACCEL_LIMIT_MPS2` (not in the reference; unset: its 2.5 m/s^2, C_acc 1; the jobs set 2.6) tells any run what its car can
 accelerate at, as the C_acc every run is trained with, within the run's trained range: [1.665, 3.75], or up to 2.5 ×
 `env.accel_scale_random_max` for a run trained with that key ("What throttle the policy's strongest

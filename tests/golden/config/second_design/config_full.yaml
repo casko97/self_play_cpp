@@ -24,6 +24,16 @@ env:
   conditioning_speed_scale: 2.0
   brake_limit_random_max_mps2: null
   accel_scale_random_max: null
+  steer_limit_random_max_rad: null
+  lateral_limit_random_max_mps2: null
+  swerve_jerk_mps3: null
+  grip_circle: false
+  rear_axle_random_max_ratio: null
+  understeer_random_max_s2pm2: null
+  steer_lag_random_max_s: null
+  accel_lag_random_max_s: null
+  steer_offset_random_max_rad: null
+  obs_measured_motion: false
   spawn_lateral_offset_max_frac: 1.0
   spawn_heading_max_deg: 30.0
   pose_noise_xy_m: 0.025

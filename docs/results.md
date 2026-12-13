@@ -405,7 +405,7 @@ each mark. An epoch is 134,217,728 transitions: 1 B is 7 epochs, 100 B 745, 1 T 
   seeds differ 2.1 times in self-play infractions, so the training return does not rank finished runs the way the
   self-play evaluation does.
 - These numbers come from the review of a hyperparameter sweep over sample budgets, which the user declined (section
-  12).
+  11).
 - A run that ends at a mark reaches more than a longer run has at that mark, because its learning-rate schedule ends
   there. Measured with Muon (section 1.6, "Fewer than 500 B samples"): runs of 100, 200, 300 and 500 B end at 4.58,
   5.42, 5.68 and 5.99 in 48 min, 1 h 30 min, 2 h 13 min and 3 h 33 min, where the 1 T run has 3.78, 4.44, 4.81 and

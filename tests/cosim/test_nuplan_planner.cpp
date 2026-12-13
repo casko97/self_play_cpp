@@ -463,6 +463,60 @@ TEST_CASE(the_shadow_env_writes_the_same_rows_without_the_neighbour_cache) {
     }
 }
 
+// env.obs_measured_motion (ours, sim/README.md "The car's options"): beside its own commands the policy is shown nuPlan's
+// yaw rate and the acceleration behind nuPlan's lag. The recorded policy outputs drive the scenario as before.
+TEST_CASE(a_run_with_measured_motion_is_shown_what_nuplans_car_does) {
+    const GoldenIndex index = load_index();
+    const GoldenScenario &scenario = index.scenarios.front();
+    const std::string folder = std::format("{}/{}_measured", kOutput, scenario.token);
+    fs::remove_all(folder);
+    const Expected inputs = load_expected(scenario.token);
+    const std::vector<spc::JsonValue> messages = scenario_messages(scenario.token, folder, index);
+    auto settings = spc::nuplan_settings_from_json(member(messages[0], "settings"));
+    REQUIRE(settings.has_value());
+    settings->obs_html_dir.clear();
+    settings->env_overrides.emplace_back("obs_measured_motion", "true");
+    settings->env_overrides.emplace_back("rear_axle_random_max_ratio", "0.34");
+    auto scenario_setup = spc::nuplan_scenario_from_json(member(messages[0], "scenario"));
+    REQUIRE(scenario_setup.has_value());
+    auto recorded = std::make_shared<RecordedPolicy>();
+    recorded->tensors = &inputs.tensors;
+    recorded->step_lines = &inputs.steps;
+    auto rows = std::make_shared<std::vector<std::vector<float>>>();
+    auto planner = spc::NuplanPlanner::create(kModel, *settings, [recorded, rows](std::span<const float> row, bool details) {
+        rows->emplace_back(row.begin(), row.end());
+        return (*recorded)(row, details);
+    });
+    REQUIRE(planner.has_value());
+    REQUIRE((*planner)->setup(*scenario_setup).has_value());
+    auto init = spc::nuplan_init_from_json(messages[1]);
+    REQUIRE(init.has_value());
+    REQUIRE((*planner)->init(*init).has_value());
+    const SimEnvConfig &env = (*planner)->env_config();
+    const auto ego_columns = static_cast<size_t>(spc::observation_layout(env).ego_feature_count);
+    REQUIRE(ego_columns == 14);
+    double largest_gap = 0.0;
+    size_t step_index = 0;
+    for (size_t m = 2; m < messages.size(); ++m) {
+        if (spc::json_find(messages[m], "type")->string_value == "finish") break;
+        auto input = spc::nuplan_step_from_json(messages[m]);
+        REQUIRE(input.has_value());
+        auto command = (*planner)->step(*input);
+        if (!command) test::note(std::format("step {}: {}", step_index, command.error()));
+        REQUIRE(command.has_value());
+        const std::vector<float> &seen = rows->at(step_index++);
+        const spc::NuplanEgoState &ego = input->ego;
+        CHECK_NEAR(seen[0] * env.obs_norm_speed_mps, ego.rear_axle_speed_mps, 1e-4);
+        CHECK_NEAR(seen[ego_columns - 3], ego.yaw_rate_radps, 1e-6);
+        CHECK_NEAR(seen[ego_columns - 2] * 5.0, ego.rear_axle_accel_mps2, 1e-5);
+        CHECK_NEAR(seen[ego_columns - 1] * 4.0, ego.rear_axle_speed_mps * ego.yaw_rate_radps, 1e-4);
+        largest_gap = std::max(largest_gap, std::fabs(seen[4] * 5.0 - ego.rear_axle_accel_mps2));
+    }
+    CHECK_EQ(step_index, static_cast<size_t>(scenario.steps));
+    test::note(std::format("largest difference between commanded and measured acceleration {:.3f} m/s^2", largest_gap));
+    (*planner)->finish();
+}
+
 TEST_CASE(the_network_drives_the_scenarios_like_the_reference) {
     const GoldenIndex index = load_index();
     for (const GoldenScenario &scenario : index.scenarios) {

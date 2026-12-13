@@ -260,21 +260,17 @@ std::expected<CosimPolicy, std::string> cosim_policy_load(const TrainerConfig &r
     if (!params) return std::unexpected(std::format("cosim policy: {}", params.error()));
     policy.params = std::move(*params);
 
-    int long_count = 0, lat_count = 0;
+    int long_count = 0;
     const float *jerk_long = sim_jerk_long_values(&long_count);
-    const float *jerk_lat = sim_jerk_lat_values(&lat_count);
-    policy.action_count = long_count * lat_count;
+    policy.action_count = sim_discrete_action_count(&run_config.env);
     if (policy.action_count != policy.shape.sizes.action_count) {
         return std::unexpected("cosim policy: the action table and the network's logits differ in size");
     }
     policy.action_table_physical.resize(static_cast<size_t>(policy.action_count) * 2);
-    for (int k = 0; k < policy.action_count; ++k) {
-        policy.action_table_physical[2 * k] = jerk_long[k / lat_count];
-        policy.action_table_physical[2 * k + 1] = jerk_lat[k % lat_count];
-    }
+    sim_discrete_action_jerks(&run_config.env, policy.action_table_physical.data());
     policy.action_long_neg_scale = -jerk_long[0];
     policy.action_long_pos_scale = jerk_long[long_count - 1];
-    policy.action_lat_scale = jerk_lat[lat_count - 1];
+    policy.action_lat_scale = sim_jerk_lat_scale(&run_config.env);
     return policy;
 }
 

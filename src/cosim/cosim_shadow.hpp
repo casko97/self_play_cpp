@@ -29,6 +29,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <expected>
 #include <functional>
 #include <memory>
@@ -42,6 +43,9 @@ namespace spc {
 
 // CosimSettings::slip_forward_only: the forward speed from which the ego's heading holds the whole slip (m/s)
 inline constexpr double kSlipWholeForwardSpeedMps = 0.5;
+// env.obs_measured_motion (ours): CARLA's longitudinal acceleration is the change of its speed over this long; the one
+// CARLA reports changes from tick to tick
+inline constexpr double kMeasuredAccelWindowS = 0.1;
 
 // The options of shadow_ego.py's environment variables (COSIM_EVAL_DEFAULTS are the defaults).
 struct CosimSettings {
@@ -82,6 +86,13 @@ struct CosimSettings {
     // policy is told and the shadow env allows, m/s^2; unset or empty: the reference's 5. Needs a run trained with
     // env.brake_limit_random_max_mps2, within its range.
     std::optional<double> brake_limit_mps2;
+    // COSIM_STEER_LIMIT_RAD and COSIM_LATERAL_LIMIT_MPS2 (ours; sim/README.md "The car's options"): the same for the ego's
+    // largest steering angle, the one at which the jerk model's car of its length turns as tightly (wheelbase 0.6 x the
+    // length; 0.83 for both leaderboards' Lincoln MKZ, whose full steer turns on a radius of 2.7 m), and for its largest
+    // lateral acceleration; unset or empty: the reference's 0.55 rad and 4 m/s^2. They need a run trained with
+    // env.steer_limit_random_max_rad and env.lateral_limit_random_max_mps2, within its ranges.
+    std::optional<double> steer_limit_rad;
+    std::optional<double> lateral_limit_mps2;
     // COSIM_ACCEL_LIMIT_MPS2 (ours, not in the reference): the ego's positive acceleration cap that the shadow env
     // allows and the policy is told, m/s^2, as the conditioning coefficient C_acc = it / 2.5 that every run's agents
     // draw from [0.666, 1.5] and are shown; unset or empty: C_acc 1, the reference's 2.5 m/s^2. Within the run's
@@ -200,8 +211,12 @@ class ShadowEgo {
     double intent_steering_rad() const { return intent_steering_rad_; }
     bool held() const { return hold_.held; }
     double plant_speed_mps() const { return plant_speed_mps_; }  // CARLA's speed along the car's forward axis
-    // the heading the shadow env was told for this tick's car (bin frame, rad): CARLA's yaw plus the slip
+    // the heading the shadow env was told for this tick's car (bin frame, rad): CARLA's yaw plus the slip, or the yaw
+    // alone for a run with env.rear_axle_random_max_ratio
     double told_heading_rad() const { return told_heading_rad_; }
+    // what CARLA's car did at this tick (bin frame): the policy sees it with env.obs_measured_motion
+    double measured_yaw_rate_radps() const { return measured_yaw_rate_radps_; }
+    double measured_accel_mps2() const { return measured_accel_mps2_; }
     const PedalMap &controller() const { return *controller_; }
     const std::vector<int32_t> &light_states() const { return last_light_states_; }
     const std::vector<float> &yellow_remaining_s() const { return last_yellow_remaining_s_; }
@@ -219,6 +234,7 @@ class ShadowEgo {
     void record_world_state();
     double ego_speed() const;  // the shadow ego's speed: obs[0] * obs_norm_speed_mps
     std::array<double, 8> plant_state(const CarlaBinState &state);
+    void measure_motion(double yaw_rate_radps, bool reads_stopped);
 
     // settings and run
     std::string model_path_, route_tag_;
@@ -263,6 +279,8 @@ class ShadowEgo {
     double intent_accel_mps2_ = 0.0, intent_steering_rad_ = 0.0;
     double plant_speed_mps_ = 0.0;
     double told_heading_rad_ = 0.0;
+    std::deque<double> recent_speeds_mps_;  // of the last ticks, for the measured acceleration
+    double measured_yaw_rate_radps_ = 0.0, measured_accel_mps2_ = 0.0;
     int plant_gear_ = 0;
     PlantHold hold_;  // standing, held on the brake, the direction of the last motion (cosim_plant_hold.hpp)
     std::vector<std::pair<int64_t, double>> partner_stopped_s_;  // CARLA actor id -> seconds at standstill

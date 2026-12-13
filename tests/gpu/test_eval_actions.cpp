@@ -15,10 +15,12 @@
 #include "io/safetensors.hpp"
 #include "tests/harness/test_harness.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <map>
 #include <print>
 #include <string>
@@ -64,6 +66,7 @@ std::vector<float> head_logits(const Golden &golden, const std::string &head) {
 // The table as ocean/torch.py builds it from the physical jerks, in float32.
 SpcEvalActionTable table_from(const std::vector<float> &physical) {
     SpcEvalActionTable table{};
+    table.class_count = CLASSES;
     float long_min = physical[0], long_max = physical[0], lat_max = physical[1];
     for (int k = 0; k < CLASSES; ++k) {
         table.physical[k][0] = physical[2 * k];
@@ -85,9 +88,10 @@ SpcEvalActionTable table_from(const std::vector<float> &physical) {
 
 std::vector<float> run_kernel(gpu::Device &device, const std::vector<float> &logits, int rows, int selection,
                               const SpcEvalActionTable &table) {
-    float *device_logits = gpu::device_alloc<float>(device, (size_t) rows * CLASSES, "logits");
+    const size_t logit_count = (size_t) rows * (size_t) table.class_count;
+    float *device_logits = gpu::device_alloc<float>(device, logit_count, "logits");
     float *device_actions = gpu::device_alloc<float>(device, (size_t) rows * 2, "actions");
-    gpu::device_upload(device, device_logits, std::span<const float>(logits.data(), (size_t) rows * CLASSES));
+    gpu::device_upload(device, device_logits, std::span<const float>(logits.data(), logit_count));
     SPC_CUDA(spc_eval_select_actions(device.stream, device_logits, rows, selection, table, device_actions));
     return gpu::device_download(device, device_actions, (size_t) rows * 2);
 }
@@ -104,15 +108,16 @@ struct PolicyOutputs {
     std::vector<float> probs, entropy, classes;
 };
 
-PolicyOutputs run_policy_outputs(gpu::Device &device, const std::vector<float> &logits, int rows, bool bf16) {
+PolicyOutputs run_policy_outputs(gpu::Device &device, const std::vector<float> &logits, int rows, bool bf16,
+                                 int class_count = CLASSES) {
     float *device_logits = gpu::device_alloc<float>(device, logits.size(), "logits");
     float *device_probs = gpu::device_alloc<float>(device, logits.size(), "probs");
     float *device_entropy = gpu::device_alloc<float>(device, (size_t) rows, "entropy");
     float *device_classes = gpu::device_alloc<float>(device, (size_t) rows, "classes");
     gpu::device_upload(device, device_logits, std::span<const float>(logits));
-    SPC_CUDA(spc_eval_policy_outputs(device.stream, device_logits, rows, bf16 ? 1 : 0, device_probs, device_entropy,
-                                     device_classes));
-    return {gpu::device_download(device, device_probs, (size_t) rows * CLASSES),
+    SPC_CUDA(spc_eval_policy_outputs(device.stream, device_logits, rows, class_count, bf16 ? 1 : 0, device_probs,
+                                     device_entropy, device_classes));
+    return {gpu::device_download(device, device_probs, (size_t) rows * (size_t) class_count),
             gpu::device_download(device, device_entropy, (size_t) rows),
             gpu::device_download(device, device_classes, (size_t) rows)};
 }
@@ -226,7 +231,7 @@ void check_policy_outputs(const char *head, float tolerance) {
     float *device_classes = gpu::device_alloc<float>(device, (size_t) golden.rows, "classes");
     gpu::device_upload(device, device_logits, std::span<const float>(logits));
     for (int rows : {golden.rows, golden.rows - 5, 1}) {
-        SPC_CUDA(spc_eval_policy_outputs(device.stream, device_logits, rows, bf16 ? 1 : 0, device_probs,
+        SPC_CUDA(spc_eval_policy_outputs(device.stream, device_logits, rows, CLASSES, bf16 ? 1 : 0, device_probs,
                                          device_entropy, device_classes));
         const std::vector<float> actual_probs = gpu::device_download(device, device_probs, (size_t) rows * CLASSES);
         const std::vector<float> entropy = gpu::device_download(device, device_entropy, (size_t) rows);
@@ -256,13 +261,90 @@ TEST_CASE(bf16_head_actions_match_pytorch) { check_head("bf16"); }
 TEST_CASE(float32_head_replay_outputs_match_pytorch) { check_policy_outputs("f32", 1e-4f); }
 TEST_CASE(bf16_head_replay_outputs_match_pytorch) { check_policy_outputs("bf16", 1e-4f); }
 
+// 16 classes (env.swerve_jerk_mps3, ours), which PyTorch recorded nothing for. A policy that never swerves (its four
+// more logits at -infinity) gives the bits of the 12 classes, in every output; with swerves the actions agree with the
+// plain model to one bf16 step, and the probabilities and the entropy with theirs in double precision.
+TEST_CASE(sixteen_classes_extend_the_twelve) {
+    const Golden golden = load_golden();
+    const SpcEvalActionTable twelve = table_from(golden.floats("action_table_physical"));
+    SpcEvalActionTable sixteen = twelve;
+    sixteen.class_count = SPC_EVAL_ACTION_CLASSES_MAX;
+    const float swerves[4][2] = {{-15.0f, -15.0f}, {-15.0f, 15.0f}, {0.0f, -15.0f}, {0.0f, 15.0f}};
+    for (int k = 0; k < 4; ++k) {
+        sixteen.physical[CLASSES + k][0] = swerves[k][0];
+        sixteen.physical[CLASSES + k][1] = swerves[k][1];
+        sixteen.normalized[CLASSES + k][0] = swerves[k][0] / 15.0f;
+        sixteen.normalized[CLASSES + k][1] = swerves[k][1] / 15.0f;
+    }
+    const std::vector<float> logits = head_logits(golden, "bf16");
+    const size_t rows = (size_t) golden.rows;
+    std::vector<float> without_swerves, with_swerves;
+    for (size_t row = 0; row < rows; ++row) {
+        for (int k = 0; k < SPC_EVAL_ACTION_CLASSES_MAX; ++k) {
+            without_swerves.push_back(k < CLASSES ? logits[row * CLASSES + k] : -std::numeric_limits<float>::infinity());
+            // the swerves' logits: another row's, so that they win as often as the others
+            with_swerves.push_back(k < CLASSES ? logits[row * CLASSES + k]
+                                               : logits[((row * 7 + 3) % rows) * CLASSES + (size_t) (k - CLASSES)]);
+        }
+    }
+    gpu::Device device;
+    gpu::device_open(device, 0);
+    for (int selection : {(int) SPC_EVAL_ACTION_MEAN, (int) SPC_EVAL_ACTION_MODE}) {
+        const std::vector<float> expected = run_kernel(device, logits, golden.rows, selection, twelve);
+        CHECK_EQ(bit_mismatches(run_kernel(device, without_swerves, golden.rows, selection, sixteen), expected,
+                                expected.size()), 0);
+        SpcEvalActionTable scaled = sixteen;  // as a run's: a lateral 1 is the swerve
+        scaled.lateral_scale = 15.0f;
+        for (int k = 0; k < CLASSES; ++k) scaled.normalized[k][1] = scaled.physical[k][1] / 15.0f;
+        const std::vector<float> actions = run_kernel(device, with_swerves, golden.rows, selection, scaled);
+        std::vector<float> modelled(rows * 2);
+        reference::eval_select_actions(with_swerves.data(), golden.rows, selection, scaled, modelled.data());
+        int exact = 0, beyond_the_twelve = 0;
+        for (size_t index = 0; index < modelled.size(); ++index) {
+            exact += modelled[index] == actions[index] ? 1 : 0;
+            beyond_the_twelve += index % 2 == 1 && std::fabs(actions[index]) > 4.0f / 15.0f ? 1 : 0;
+            const float step = std::ldexp(1.0f, std::ilogb(std::max(std::fabs(actions[index]), 1e-30f)) - 7);
+            // 1e-6: where jerks to both sides cancel, what is left is the tensor core's rounding (4e-9 at most seen)
+            CHECK(std::fabs(modelled[index] - actions[index]) <= std::max(step, 1e-6f));
+        }
+        if (selection == SPC_EVAL_ACTION_MODE) CHECK_EQ(exact, (int) modelled.size());
+        CHECK(exact >= (int) modelled.size() * 99 / 100);
+        CHECK(beyond_the_twelve > 0);  // some rows do swerve
+    }
+    const PolicyOutputs plain = run_policy_outputs(device, logits, golden.rows, true);
+    const PolicyOutputs padded = run_policy_outputs(device, without_swerves, golden.rows, true, SPC_EVAL_ACTION_CLASSES_MAX);
+    const PolicyOutputs swerving = run_policy_outputs(device, with_swerves, golden.rows, false, SPC_EVAL_ACTION_CLASSES_MAX);
+    gpu::device_close(device);
+    CHECK_EQ(bit_mismatches(padded.classes, plain.classes, rows), 0);
+    for (size_t row = 0; row < rows; ++row) {
+        for (int k = 0; k < SPC_EVAL_ACTION_CLASSES_MAX; ++k) {
+            CHECK_EQ(padded.probs[row * SPC_EVAL_ACTION_CLASSES_MAX + k], k < CLASSES ? plain.probs[row * CLASSES + k] : 0.0f);
+        }
+        const float *row_logits = &with_swerves[row * SPC_EVAL_ACTION_CLASSES_MAX];
+        double sum = 0.0, entropy = 0.0;
+        const double largest = *std::max_element(row_logits, row_logits + SPC_EVAL_ACTION_CLASSES_MAX);
+        for (int k = 0; k < SPC_EVAL_ACTION_CLASSES_MAX; ++k) sum += std::exp(row_logits[k] - largest);
+        for (int k = 0; k < SPC_EVAL_ACTION_CLASSES_MAX; ++k) {
+            const double probability = std::exp(row_logits[k] - largest) / sum;
+            if (probability > 0.0) entropy -= probability * std::log(probability);
+            CHECK(std::fabs(swerving.probs[row * SPC_EVAL_ACTION_CLASSES_MAX + k] - probability) < 1e-6);
+        }
+        // each term is a logit minus the logsumexp in float32, which rounds to 6e-8 of the logits (512 among these rows)
+        CHECK(std::fabs(swerving.entropy[row] - entropy) < 1e-5 + 2e-7 * std::fabs(largest));
+    }
+}
+
 TEST_CASE(bad_arguments_are_rejected) {
     gpu::Device device;
     gpu::device_open(device, 0);
     float *buffer = gpu::device_alloc<float>(device, 64, "buffer");
     SpcEvalActionTable table{};
+    table.class_count = CLASSES;
     CHECK(spc_eval_select_actions(device.stream, buffer, 0, SPC_EVAL_ACTION_MEAN, table, buffer) != 0);
     CHECK(spc_eval_select_actions(device.stream, buffer, 1, 7, table, buffer) != 0);
     CHECK(spc_eval_select_actions(device.stream, nullptr, 1, SPC_EVAL_ACTION_MODE, table, buffer) != 0);
+    table.class_count = 13;
+    CHECK(spc_eval_select_actions(device.stream, buffer, 1, SPC_EVAL_ACTION_MODE, table, buffer) != 0);
+    CHECK(spc_eval_policy_outputs(device.stream, buffer, 1, 13, 0, buffer, buffer, buffer) != 0);
     gpu::device_close(device);
 }

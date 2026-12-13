@@ -350,6 +350,52 @@ TEST_CASE(the_driver_reproduces_the_route_teacher_on_real_rollouts) {
     CHECK(worst_takeover < 1e-12);
 }
 
+// The car's options (ours, sim/README.md) on a real rollout, with a policy that brakes and steers: the policy is told the
+// steering limit of AlpaSim's car, a speed along the car's heading, and beside its own commands the yaw rate that AlpaSim
+// sends and the change of the speed between two drives.
+TEST_CASE(a_run_with_the_cars_options_is_told_what_alpasims_car_does) {
+    spc::TrainerConfig run = golden_run();
+    run.env.steer_limit_random_max_rad = {true, 0.85};
+    run.env.rear_axle_random_max_ratio = {true, 0.34};
+    run.env.obs_measured_motion = true;
+    auto manifest = spc::alpasim_manifest_read(kGoldenRoute);
+    REQUIRE(manifest.has_value());
+    const auto scenes = golden_scenes(kGoldenRoute);
+    const auto &[scene_id, bin_name] = scenes.front();
+    const spc::AlpasimSceneRow &row = manifest->at(bin_name);
+    const std::vector<spc::AlpasimTick> ticks = ticks_of_trace(load_trace(scene_id));
+    auto rows = std::make_shared<std::vector<std::vector<float>>>();
+    auto driver = spc::AlpasimDriver::create(run, kGoldenRoute + "/" + bin_name, row, route_driver_settings(""),
+                                             [rows](std::span<const float> policy_row, bool) {
+                                                 rows->emplace_back(policy_row.begin(), policy_row.end());
+                                                 return spc::CosimPolicyStep{.action = {-0.1f, 0.5f}, .action_index = 0, .probs = {}, .pools = {}};
+                                             });
+    if (!driver) test::note(driver.error());
+    REQUIRE(driver.has_value());
+    const spc::ObservationLayout layout = spc::observation_layout(run.env);
+    const auto ego_columns = static_cast<size_t>(layout.ego_feature_count);
+    REQUIRE(ego_columns == 14);
+    double largest_accel = 0.0, largest_yaw_rate = 0.0;
+    for (size_t k = 0; k < 120; ++k) {
+        REQUIRE((*driver)->step(ticks[k]).has_value());
+        const std::vector<float> &seen = rows->back();
+        const spc::AlpasimEgoObservation &ego = ticks[k].ego;
+        const double speed = ego.velocity_xy_rig[0] - ego.yaw_rate * row.rig_to_aabb[1];
+        REQUIRE(ego.velocity_xy_rig[0] > 0.0);  // this ego never stands
+        CHECK(std::fabs(seen[0] * run.env.obs_norm_speed_mps - speed) < 1e-4);
+        CHECK(std::fabs(seen[ego_columns - 3] - ego.yaw_rate) < 1e-6);
+        const double accel = k == 0 ? (*driver)->takeover()->motion.accel_long
+                                    : (ego.velocity_xy_rig[0] - ticks[k - 1].ego.velocity_xy_rig[0]) / 0.1;
+        CHECK(std::fabs(seen[ego_columns - 2] * 5.0 - accel) < 2e-5);
+        CHECK(std::fabs(seen[ego_columns - 1] * 4.0 - speed * ego.yaw_rate) < 1e-4);
+        largest_accel = std::max(largest_accel, std::fabs(accel));
+        largest_yaw_rate = std::max(largest_yaw_rate, std::fabs(ego.yaw_rate));
+    }
+    CHECK(largest_accel > 0.1 && largest_yaw_rate > 0.01);  // the drive is no straight cruise
+    const double limit = std::atan(std::tan(0.667) / 2.85 * 0.6 * row.ego_dims[0]);
+    CHECK(std::fabs(rows->front()[ego_columns + 18] - (2.0 * (limit - 0.5) / 0.35 - 1.0)) < 1e-5);
+}
+
 TEST_CASE(the_route_teacher_refuses_what_the_reference_refuses) {
     const spc::TrainerConfig run = golden_run();
     auto manifest = spc::alpasim_manifest_read(kGoldenRoute);

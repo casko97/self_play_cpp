@@ -72,6 +72,13 @@ acceleration cap of 2.5 m/s², instead of 1.5, and of the range its observation 
 range of the acceleration limit"); a value must be above 1.5 and at most 4, checked in the same two places
 (`tests/env/test_env_config.cpp`). A file without it reads as null.
 
+The ten keys of the car's options (null or false, the reference; 2026-12-13; `sim/README.md`, "The car's options"):
+`env.steer_limit_random_max_rad` (above 0.55, at most 1.2), `env.lateral_limit_random_max_mps2` (4 to 12),
+`env.swerve_jerk_mps3` (4 to 40; a policy with 16 logits), `env.grip_circle` (needs `env.brake_limit_random_max_mps2`),
+`env.rear_axle_random_max_ratio` (0.28 to 0.5), `env.understeer_random_max_s2pm2` (0 to 0.01), `env.steer_lag_random_max_s` and
+`env.accel_lag_random_max_s` (0 to 1), `env.steer_offset_random_max_rad` (0 to 0.3) and `env.obs_measured_motion`; the low end
+is excluded, checked in the same two places. A file without them reads as the reference's car.
+
 `env.wreck_clear_share` (0, the reference; 2026-12-13) is the share of the wrecks, agents that an infraction stopped, that
 are taken off the road once another agent has waited for them (`sim/README.md`, "Wrecks that are cleared"); a value must be
 in [0, 1], checked in the same two places. Training's self-play alone reads it. A file without it reads as 0.

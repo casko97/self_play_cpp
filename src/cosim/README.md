@@ -75,6 +75,9 @@ with the road's direction, 0.02 to 3.41 m on Town13; `cosim_bridge.hpp` `carla_s
 (not the reference's; unset or empty: its 5 m/s^2; the ego's strongest braking that the policy is told and the shadow
 env allows, `SimCosimSettings.brake_limit_mps2`, only for a run trained with `env.brake_limit_random_max_mps2` and
 within [5, that value], else the server refuses to start, `sim/README.md` "The braking limit per agent"),
+`COSIM_STEER_LIMIT_RAD` and `COSIM_LATERAL_LIMIT_MPS2` (not the reference's; unset or empty: its 0.55 rad and 4 m/s^2; the same
+for the ego's largest steering angle and lateral acceleration, only for a run trained with `env.steer_limit_random_max_rad` or
+`env.lateral_limit_random_max_mps2` and within its range, `sim/README.md` "The car's options"; the next paragraph has the values),
 `COSIM_ACCEL_LIMIT_MPS2` (not the reference's; unset or empty: its C_acc 1, 2.5 m/s^2; the longest6 v2 and the Town13
 job set 2.6; the ego's positive acceleration
 cap that the shadow env allows and the policy is told, as `SimCosimSettings.conditioning_accel_scale` = the value / 2.5,
@@ -107,6 +110,22 @@ server (put back from the reference checkout) and compares the pedals.
 
 The jobs also render the replay pages with `spc_cosim_pages` (`OBS_HTML`, `SPC_COSIM_PAGES`), so a CARLA job imports
 nothing of opengigaflow unless `REPORT=1` asks for the HTML report.
+
+### What a run with the car's options is told
+
+A run trained with the keys of `sim/README.md`, "The car's options" (ours, 2026-12-13) is told the car of each simulator; nothing
+of this touches any other run. `cosim_*_env_setup`, the limits; `ShadowEgo::plant_state`, `NuplanPlanner::sync` and
+`AlpasimDriver::step`, the motion:
+
+| The run's key | CARLA | nuPlan | AlpaSim |
+|---|---|---|---|
+| `env.steer_limit_random_max_rad` | `COSIM_STEER_LIMIT_RAD`, else 0.55. Both leaderboards' Lincoln turn on 1 / 0.376 = 2.7 m: 0.83 rad of the jerk model's car of their length | its car steers by π / 3: the top of the trained range | the angle at which the jerk model's car of the scene's length turns as tightly as AlpaSim's at 0.667 rad, 0.66 to 0.71 |
+| `env.lateral_limit_random_max_mps2` | `COSIM_LATERAL_LIMIT_MPS2`, else 4 (what the Lincoln can do sideways was not measured) | 4 (its comfort bound is 4.89) | 4 |
+| `env.rear_axle_random_max_ratio` | the heading is CARLA's yaw, without the slip that other runs' is turned by, and the speed the one along it | as for every run: nuPlan's heading, the rear axle's speed | the speed along the heading, without the swing of the box centre |
+| `env.obs_measured_motion` | CARLA's yaw rate, and the change of the speed over the last 0.1 s | nuPlan's yaw rate and the acceleration behind its lag | AlpaSim's yaw rate, and the change of the speed since the last tick (at the takeover the motion of the past poses) |
+| `env.understeer_random_max_s2pm2` | the shadow env lets the policy ask for as much lateral acceleration as the key's most understeering car needs | the same | the same; `CORRECT_COMMANDS` as for any run |
+
+A car that stands is told no motion, as a training car that has stopped. The policy's own steering and acceleration stay the commands.
 
 ## What holds (tests in `tests/cosim/`, `eval/tests/cosim/`)
 

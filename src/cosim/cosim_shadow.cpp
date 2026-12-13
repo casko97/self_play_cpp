@@ -14,6 +14,7 @@
 #include <format>
 #include <fstream>
 #include <print>
+#include <tuple>
 
 namespace spc {
 
@@ -28,7 +29,6 @@ constexpr int kEgoObsSpeedIdx = 0;              // arch.py EGO_OBS_*: write_ego_
 constexpr int kEgoObsSteeringIdx = 3;
 constexpr int kEgoObsAccelLongIdx = 4;
 constexpr double kMinPartnerSizeM = 0.1;        // shadow_ego.py MIN_PARTNER_SIZE_M
-constexpr double kDriveWheelbasePerLength = 0.6;  // DRIVE_WHEELBASE_PER_LENGTH
 constexpr const char *kTelemetryHeader =
     "step,current_speed,target_speed,ego_action,goal_cursor,goal_dist_m,"
     "near_light_dist_m,near_light_state,"
@@ -136,15 +136,22 @@ std::expected<CosimSettings, std::string> cosim_settings_from_environment(const 
     auto stop_sign_lane_lines = env_flag("COSIM_STOP_SIGN_LANE_LINES", "0");
     if (!stop_sign_lane_lines) return std::unexpected(stop_sign_lane_lines.error());
     settings.stop_sign_lane_lines = *stop_sign_lane_lines;
-    // not in the reference: unset or empty is its 5 m/s^2 (cosim_carla_env_setup checks the run's trained range)
-    if (const std::string brake = environment("COSIM_BRAKE_LIMIT_MPS2").value_or(""); !brake.empty()) {
-        auto value = python_float(brake);
-        if (!value) return std::unexpected(std::format("COSIM_BRAKE_LIMIT_MPS2: {}", value.error()));
+    // not in the reference: the ego's limits, unset or empty is its 5 m/s^2, 0.55 rad and 4 m/s^2
+    // (cosim_carla_env_setup checks the run's trained ranges)
+    const std::tuple<const char *, const char *, std::optional<double> *> limits[] = {
+        {"COSIM_BRAKE_LIMIT_MPS2", "m/s^2", &settings.brake_limit_mps2},
+        {"COSIM_STEER_LIMIT_RAD", "rad", &settings.steer_limit_rad},
+        {"COSIM_LATERAL_LIMIT_MPS2", "m/s^2", &settings.lateral_limit_mps2},
+    };
+    for (const auto &[variable, unit, limit] : limits) {
+        const std::string text = environment(variable).value_or("");
+        if (text.empty()) continue;
+        auto value = python_float(text);
+        if (!value) return std::unexpected(std::format("{}: {}", variable, value.error()));
         if (!(std::isfinite(*value) && *value > 0.0)) {
-            return std::unexpected(
-                std::format("COSIM_BRAKE_LIMIT_MPS2 must be a positive number of m/s^2, got '{}'", brake));
+            return std::unexpected(std::format("{} must be a positive number of {}, got '{}'", variable, unit, text));
         }
-        settings.brake_limit_mps2 = *value;
+        *limit = *value;
     }
     // not in the reference: unset or empty is its C_acc 1 (cosim_carla_env_setup checks the trained C_acc range)
     if (const std::string accel = environment("COSIM_ACCEL_LIMIT_MPS2").value_or(""); !accel.empty()) {
@@ -263,6 +270,8 @@ std::expected<std::unique_ptr<ShadowEgo>, std::string> ShadowEgo::create(const s
     CosimCarlaSettings check{.town_bin = "unused.bin", .tick_dt = 0.05, .max_speed_mps = settings.max_speed_mps,
                              .obs_slots_partners_n = settings.obs_slots_partners_n,
                              .brake_limit_mps2 = settings.brake_limit_mps2,
+                             .steer_limit_rad = settings.steer_limit_rad,
+                             .lateral_limit_mps2 = settings.lateral_limit_mps2,
                              .accel_limit_mps2 = settings.accel_limit_mps2,
                              .goal_radius_m = settings.goal_radius_m,
                              .perceived_size_margin_m = settings.perceived_size_margin_m,
@@ -300,6 +309,8 @@ std::expected<void, std::string> ShadowEgo::init_route(const CosimRoute &route) 
                                                                        .obs_slots_partners_n =
                                                                            settings_.obs_slots_partners_n,
                                                                        .brake_limit_mps2 = settings_.brake_limit_mps2,
+                                                                       .steer_limit_rad = settings_.steer_limit_rad,
+                                                                       .lateral_limit_mps2 = settings_.lateral_limit_mps2,
                                                                        .accel_limit_mps2 = settings_.accel_limit_mps2,
                                                                        .goal_radius_m = settings_.goal_radius_m,
                                                                        .perceived_size_margin_m =
@@ -515,6 +526,27 @@ std::expected<void, std::string> ShadowEgo::init_route(const CosimRoute &route) 
                      python_float_repr(*settings_.brake_limit_mps2),
                      python_float_repr(env.brake_limit_random_max_mps2.value));
     }
+    if (settings_.steer_limit_rad) {
+        std::println("[opengigaflow_agent] steer_limit_rad={}: the ego's largest steering angle, told to the policy "
+                     "(the run trained with up to {} rad)",
+                     python_float_repr(*settings_.steer_limit_rad),
+                     python_float_repr(env.steer_limit_random_max_rad.value));
+    }
+    if (settings_.lateral_limit_mps2) {
+        std::println("[opengigaflow_agent] lateral_limit_mps2={}: the ego's largest lateral acceleration, told to the "
+                     "policy (the run trained with up to {} m/s^2)",
+                     python_float_repr(*settings_.lateral_limit_mps2),
+                     python_float_repr(env.lateral_limit_random_max_mps2.value));
+    }
+    if (env.rear_axle_random_max_ratio.has_value) {
+        std::println("[opengigaflow_agent] rear axle: the run trained with cars that turn about it, so the ego's heading "
+                     "is CARLA's yaw and its speed the one along it");
+    }
+    if (env.obs_measured_motion) {
+        std::println("[opengigaflow_agent] measured motion: the policy is shown CARLA's yaw rate and the change of the "
+                     "speed over the last {} s",
+                     python_float_repr(kMeasuredAccelWindowS));
+    }
     if (settings_.accel_limit_mps2) {
         std::println("[opengigaflow_agent] accel_limit_mps2={}: the ego's positive acceleration cap, told to the "
                      "policy as C_acc {}",
@@ -544,6 +576,14 @@ std::array<double, 8> ShadowEgo::plant_state(const CarlaBinState &state) {
         vx = 0.0;
         vy = 0.0;
     }
+    measure_motion(state.yaw_rate, reading.reads_stopped);
+    if (env_setup_.env.rear_axle_random_max_ratio.has_value) {
+        // ours: the run's own cars turn about their rear axle, with a velocity along their heading
+        told_heading_rad_ = state.heading;
+        const double speed_mps = reading.reads_stopped ? 0.0 : plant_speed_mps_;
+        return {state.x, state.y, state.z, state.heading, speed_mps * std::cos(state.heading),
+                speed_mps * std::sin(state.heading), state.yaw_rate, intent_accel_mps2_};
+    }
     // the jerk model moves the box centre along its heading; CARLA's centre swings about the rear axle instead, so the
     // heading told is the direction the centre moves in: CARLA's yaw plus the slip of the commanded steer
     const double wheelbase_m = kDriveWheelbasePerLength * 2.0 * ego_extent_[0];
@@ -557,6 +597,18 @@ std::array<double, 8> ShadowEgo::plant_state(const CarlaBinState &state) {
     }
     told_heading_rad_ = state.heading + slip_rad;
     return {state.x, state.y, state.z, told_heading_rad_, vx, vy, state.yaw_rate, intent_accel_mps2_};
+}
+
+void ShadowEgo::measure_motion(double yaw_rate_radps, bool reads_stopped) {
+    const size_t window_ticks = static_cast<size_t>(std::max(1L, std::lround(kMeasuredAccelWindowS / tick_dt_)));
+    recent_speeds_mps_.push_back(plant_speed_mps_);
+    if (recent_speeds_mps_.size() > window_ticks + 1) recent_speeds_mps_.pop_front();
+    const double elapsed_s = static_cast<double>(recent_speeds_mps_.size() - 1) * tick_dt_;
+    // a standing car is told that it stands (plant_hold_read), as a training car that has stopped
+    measured_yaw_rate_radps_ = reads_stopped ? 0.0 : yaw_rate_radps;
+    measured_accel_mps2_ = reads_stopped || !(elapsed_s > 0.0)
+                               ? 0.0
+                               : (recent_speeds_mps_.back() - recent_speeds_mps_.front()) / elapsed_s;
 }
 
 std::expected<void, std::string> ShadowEgo::sync(const CosimSnapshot &snapshot) {
@@ -581,6 +633,13 @@ std::expected<void, std::string> ShadowEgo::sync(const CosimSnapshot &snapshot) 
                                        &values[5], &values[6], &values[7], nullptr, &steering, error, sizeof error)
             != 0) {
             return std::unexpected(std::string(error));
+        }
+        if (env_setup_.env.obs_measured_motion) {  // ours: what CARLA's car does beside the commands above
+            const auto yaw_rate = static_cast<float>(measured_yaw_rate_radps_);
+            const auto accel = static_cast<float>(measured_accel_mps2_);
+            if (sim_cosim_set_agent_measured_motion(vec, 1, &index, &yaw_rate, &accel, error, sizeof error) != 0) {
+                return std::unexpected(std::string(error));
+            }
         }
         const float length = static_cast<float>(2.0 * ego_extent_[0]), width = static_cast<float>(2.0 * ego_extent_[1]);
         if (sim_cosim_set_agent_sizes(vec, 1, &index, &length, &width, error, sizeof error) != 0) {

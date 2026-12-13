@@ -80,7 +80,8 @@ and `runtime.pin_workers` (auto: pin when the rank was bound to its GPU's socket
   = `avg_distance_per_infraction` / 1000).
 - **The actions are PyTorch's, up to rare bf16 flips:** the mean and mode selection is bit-identical to PyTorch's
   (`test_eval_actions`; the 12-class dot product of the mean must be one bf16 tensor-core instruction, as cuBLAS
-  computes it). The policy's forward pass on float32 rows equals PyTorch eager's bit for bit on a tiled 15,360-row
+  computes it; a run with `env.swerve_jerk_mps3` has 16 classes, which PyTorch recorded nothing for: equal to the 12-class
+  bits where no swerve has a probability, else within one bf16 step of the plain model). The policy's forward pass on float32 rows equals PyTorch eager's bit for bit on a tiled 15,360-row
   batch; on a real one 24 of 15,360 rows' logits differ (the reference runs the ego and context encoders as dense
   layers with PyTorch's LayerNorm). At 512 and 1,024 rows cuBLAS (13.0 here, 13.1 in PyTorch's wheel) picks other
   kernels than PyTorch's and more values differ.

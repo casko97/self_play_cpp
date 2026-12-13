@@ -83,7 +83,8 @@ void queue_batch_step(gpu::Device &device, const Policy &policy, InferenceWorksp
 
 }  // namespace
 
-void rollout_buffer_create(gpu::Device &device, RolloutBuffer &rollout, EnvPool *pool, int horizon, int action_count) {
+void rollout_buffer_create(gpu::Device &device, RolloutBuffer &rollout, EnvPool *pool, const SimEnvConfig &env,
+                           int horizon, int action_count) {
     const ObservationLayout layout = env_pool_observation_layout(pool);
     rollout.horizon = horizon;
     rollout.agent_count = env_pool_agent_count(pool);
@@ -91,8 +92,8 @@ void rollout_buffer_create(gpu::Device &device, RolloutBuffer &rollout, EnvPool 
     rollout.replay_batch_agent_count = env_pool_replay_batch_agent_count(pool);
     rollout.row_float_count = layout.row_float_count;
     rollout.action_count = action_count;
-    SPC_CHECK(action_count == sim_discrete_action_count(), "the policy has {} action classes, the simulator {}",
-              action_count, sim_discrete_action_count());
+    SPC_CHECK(action_count == sim_discrete_action_count(&env), "the policy has {} action classes, the simulator {}",
+              action_count, sim_discrete_action_count(&env));
     SPC_CHECK(sim_action_float_count() == 2);
 
     const size_t transitions = (size_t) horizon * rollout.agent_count;
@@ -112,7 +113,7 @@ void rollout_buffer_create(gpu::Device &device, RolloutBuffer &rollout, EnvPool 
     rollout.continuous_actions = gpu::device_alloc<float>(device, batch * 2, "rollout.continuous_actions");
     rollout.action_table = gpu::device_alloc<float>(device, (size_t) action_count * 2, "rollout.action_table");
     std::vector<float> action_table((size_t) action_count * 2);
-    sim_discrete_action_table(action_table.data());
+    sim_discrete_action_table(&env, action_table.data());
     gpu::device_upload(device, rollout.action_table, action_table);
 
     SPC_CUDA(cudaStreamCreate(&rollout.copy_stream));

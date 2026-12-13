@@ -6,6 +6,7 @@ if(NOT TARGET spc_cosim)
     return()
 endif()
 spc_add_test(test_cosim_policy SOURCES test_cosim_policy.cpp LIBS spc_cosim spc_comm_single LABELS cpu parity golden)
+target_compile_definitions(test_cosim_policy PRIVATE SPC_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/test_cosim_policy_output")
 spc_add_test(test_cosim_shadow SOURCES test_cosim_shadow.cpp LIBS spc_cosim spc_comm_single LABELS cpu parity golden
              TIMEOUT 600)
 target_compile_definitions(test_cosim_shadow PRIVATE SPC_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/test_cosim_shadow_output")

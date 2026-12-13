@@ -7,12 +7,15 @@
 #include "cosim/cosim_env.hpp"
 #include "cosim/cosim_policy.hpp"
 #include "io/safetensors.hpp"
+#include "ppo/checkpoint.hpp"
 #include "ppo/policy_config.hpp"
 #include "tests/harness/test_harness.hpp"
 #include "tests/io/golden_safetensors.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -268,6 +271,70 @@ TEST_CASE(the_value_head_adds_its_own_inputs_and_the_actor_ignores_them) {
     check_the_value_head_adds_its_own_inputs(config, human_pose, 7, 8);
     human_pose.env.human_pose_critic_inputs = SIM_HUMAN_POSE_CRITIC_INPUTS_FLAG;
     check_the_value_head_adds_its_own_inputs(config, human_pose, 1, 8);
+}
+
+// A run with env.swerve_jerk_mps3 (ours, sim/README.md "The car's options") has 16 logits: the shared golden run's network
+// with four rows more in the actor's output layer, through a model file. The mean action counts the swerves' jerks, and
+// its lateral part is in units of the swerve.
+TEST_CASE(a_policy_with_swerves_averages_over_sixteen_jerks) {
+    const spc::TrainerConfig config = run_config("shared");
+    const spc::ObservationLayout layout = shadow_layout(config);
+    const std::string twelve_classes = std::format("{}/run_shared/final_model.safetensors", kGoldenDir);
+    auto plain = spc::cosim_policy_load(config, layout, twelve_classes);
+    REQUIRE(plain.has_value());
+    spc::TrainerConfig swerve_config = config;
+    swerve_config.env.swerve_jerk_mps3 = {true, 15.0};
+    REQUIRE(shadow_layout(swerve_config).row_float_count == layout.row_float_count);
+    CHECK(!spc::cosim_policy_load(swerve_config, layout, twelve_classes).has_value());  // a model of 12 classes
+
+    const spc::ParamLayout sixteen = spc::param_layout(spc::trainer_policy_shape(swerve_config, layout));
+    std::vector<float> params(static_cast<size_t>(sixteen.total_count), 0.0f);
+    for (const spc::ParamTensor &tensor : sixteen.tensors) {
+        const auto same = std::ranges::find(plain->layout.tensors, tensor.name, &spc::ParamTensor::name);
+        REQUIRE(same != plain->layout.tensors.end());
+        REQUIRE(same->element_count == tensor.element_count || same->element_count * 16 == tensor.element_count * 12);
+        std::copy_n(plain->params.begin() + same->offset, same->element_count, params.begin() + tensor.offset);
+    }
+    const spc::NetworkParamOffsets &actor = sixteen.networks[static_cast<int>(spc::Network::actor)];
+    auto rows = spc::safetensors_read(std::format("{}/policy_shared.safetensors", kGoldenDir));
+    REQUIRE(rows.has_value());
+    const auto obs_rows = golden_tensor<float>(*rows, "obs_rows", "F32");
+    const auto row_floats = static_cast<size_t>(layout.row_float_count);
+    const float jerks[16][2] = {{-15, -4}, {-15, 0}, {-15, 4}, {-4, -4}, {-4, 0}, {-4, 4}, {0, -4}, {0, 0},
+                                {0, 4},    {4, -4},  {4, 0},   {4, 4},   {-15, -15}, {-15, 15}, {0, -15}, {0, 15}};
+    for (const std::array<float, 4> &biases : {std::array{-1.0f, 0.5f, 0.0f, 1.5f}, std::array{-200.0f, -200.0f, -200.0f, -200.0f}}) {
+        std::copy(biases.begin(), biases.end(), params.begin() + actor.head_b2 + 12);  // the four rows' weights are zero
+        const std::string folder = std::format("{}/swerves_{:g}", SPC_TEST_OUTPUT_DIR, biases[0]);
+        std::filesystem::remove_all(folder);
+        auto saved = spc::checkpoint_save_model(folder, sixteen, params, 1);
+        REQUIRE(saved.has_value());
+        auto policy = spc::cosim_policy_load(swerve_config, layout, *saved);
+        if (!policy) test::note(policy.error());
+        REQUIRE(policy.has_value());
+        CHECK_EQ(policy->action_count, 16);
+        for (size_t r = 0; r < 4; ++r) {
+            spc::CosimPolicyOutput expected, actual;
+            spc::cosim_policy_forward(*plain, obs_rows.subspan(r * row_floats, row_floats), false, expected);
+            spc::cosim_policy_forward(*policy, obs_rows.subspan(r * row_floats, row_floats), false, actual);
+            REQUIRE(actual.logits.size() == 16);
+            CHECK(std::equal(expected.logits.begin(), expected.logits.end(), actual.logits.begin()));
+            for (size_t k = 0; k < 4; ++k) CHECK_EQ(actual.logits[12 + k], biases[k]);
+            double total = 0.0, mean_long = 0.0, mean_lat = 0.0;
+            for (float logit : actual.logits) total += std::exp(static_cast<double>(logit));
+            for (size_t k = 0; k < 16; ++k) {
+                const double probability = std::exp(static_cast<double>(actual.logits[k])) / total;
+                mean_long += probability * jerks[k][0];
+                mean_lat += probability * jerks[k][1];
+            }
+            CHECK(close(actual.action[0], static_cast<float>(mean_long / (mean_long < 0.0 ? 15.0 : 4.0)), 1e-5f));
+            CHECK(close(actual.action[1], static_cast<float>(mean_lat / 15.0), 1e-5f));
+            if (biases[0] == -200.0f) {  // it never swerves: the same motion as the network of 12 classes
+                CHECK_EQ(actual.action[0], expected.action[0]);
+                CHECK(close(actual.action[1] * 15.0f, expected.action[1] * 4.0f, 1e-5f));
+                CHECK_EQ(actual.action_index, expected.action_index);
+            }
+        }
+    }
 }
 
 // The co-simulations of a run that trained with parking goals have none: the last goal of a window counts at any speed, and the

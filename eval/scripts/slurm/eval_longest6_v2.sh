@@ -134,6 +134,12 @@
 #                              within [5, that value]: the policy server refuses the rest before a CARLA server
 #                              starts. Set, the results folder's name gets _brake<value>. run_info.txt:
 #                              brake_limit_mps2 (empty: unset)
+#   COSIM_STEER_LIMIT_RAD (unset), COSIM_LATERAL_LIMIT_MPS2 (unset)
+#                              the same for the ego's largest steering angle (the reference: 0.55 rad) and its largest
+#                              lateral acceleration (4 m/s^2), for a run trained with env.steer_limit_random_max_rad or
+#                              env.lateral_limit_random_max_mps2, within [0.5, that value] and [4, that value]. The
+#                              leaderboards' Lincoln steers by 0.83 (src/cosim/README.md). Set, they name the results
+#                              folder: _steer<value>, _lateral<value>. run_info.txt: steer_limit_rad, lateral_limit_mps2
 #   COSIM_ACCEL_LIMIT_MPS2 (2.6; the reference's 2.5 until 2026-12-12)
 #                              the ego's positive acceleration cap in m/s^2 that the shadow env allows and the policy
 #                              is told, as the conditioning coefficient C_acc = value / 2.5 that every run is trained
@@ -304,12 +310,15 @@ elif ! [[ "$COSIM_STANDSTILL_JERK_DEADBAND_MPS3" =~ ^[0-9]+([.][0-9]+)?$ ]]; the
     echo "COSIM_STANDSTILL_JERK_DEADBAND_MPS3=\"$COSIM_STANDSTILL_JERK_DEADBAND_MPS3\" must be a number of m/s^3 >= 0 (unset: the reference's 1.5)"
     exit 1
 fi
-# no default: unset or empty is the reference's 5 m/s^2; the server checks a set value against the run's trained range
-if [ -n "${COSIM_BRAKE_LIMIT_MPS2:-}" ] && { ! [[ "$COSIM_BRAKE_LIMIT_MPS2" =~ ^[0-9]+([.][0-9]+)?$ ]] \
-        || [[ "$COSIM_BRAKE_LIMIT_MPS2" =~ ^0+([.]0+)?$ ]]; }; then
-    echo "COSIM_BRAKE_LIMIT_MPS2=\"$COSIM_BRAKE_LIMIT_MPS2\" must be a positive number of m/s^2 (unset: the reference's 5)"
-    exit 1
-fi
+# no defaults: unset or empty is the reference's limit; the server checks a set value against the run's trained range
+for limit in "COSIM_BRAKE_LIMIT_MPS2 m/s^2 5" "COSIM_STEER_LIMIT_RAD rad 0.55" "COSIM_LATERAL_LIMIT_MPS2 m/s^2 4"; do
+    read -r limit_name limit_unit reference_limit <<< "$limit"
+    limit_value=${!limit_name:-}
+    if [ -n "$limit_value" ] && { ! [[ "$limit_value" =~ ^[0-9]+([.][0-9]+)?$ ]] || [[ "$limit_value" =~ ^0+([.]0+)?$ ]]; }; then
+        echo "$limit_name=\"$limit_value\" must be a positive number of $limit_unit (unset: the reference's $reference_limit)"
+        exit 1
+    fi
+done
 # the server checks both against the run's trained ranges
 COSIM_ACCEL_LIMIT_MPS2=${COSIM_ACCEL_LIMIT_MPS2:-$DEFAULT_ACCEL_LIMIT_MPS2}
 if ! [[ "$COSIM_ACCEL_LIMIT_MPS2" =~ ^[0-9]+([.][0-9]+)?$ ]] || [[ "$COSIM_ACCEL_LIMIT_MPS2" =~ ^0+([.]0+)?$ ]]; then
@@ -405,7 +414,8 @@ TAG=$TAG${COSIM_VRU_SIZE_PAD_M+_vrupad$COSIM_VRU_SIZE_PAD_M}${COSIM_OBS_SLOTS_PA
     || TAG=${TAG}_sizemargin${COSIM_PERCEIVED_SIZE_MARGIN_M:-}
 [ "${COSIM_STANDSTILL_JERK_DEADBAND_MPS3:-}" = "$DEFAULT_STANDSTILL_JERK_DEADBAND_MPS3" ] \
     || TAG=${TAG}_deadband${COSIM_STANDSTILL_JERK_DEADBAND_MPS3:-}
-TAG=$TAG${COSIM_BRAKE_LIMIT_MPS2:+_brake$COSIM_BRAKE_LIMIT_MPS2}
+TAG=$TAG${COSIM_BRAKE_LIMIT_MPS2:+_brake$COSIM_BRAKE_LIMIT_MPS2}${COSIM_STEER_LIMIT_RAD:+_steer$COSIM_STEER_LIMIT_RAD}
+TAG=$TAG${COSIM_LATERAL_LIMIT_MPS2:+_lateral$COSIM_LATERAL_LIMIT_MPS2}
 [ "$COSIM_ACCEL_LIMIT_MPS2" = "$DEFAULT_ACCEL_LIMIT_MPS2" ] || TAG=${TAG}_accel$COSIM_ACCEL_LIMIT_MPS2
 [ "$COSIM_GOAL_RADIUS_M" = "$DEFAULT_GOAL_RADIUS_M" ] || TAG=${TAG}_goalradius$COSIM_GOAL_RADIUS_M
 [ "$COSIM_STATIC_PROPS" = "$DEFAULT_STATIC_PROPS" ] || TAG=${TAG}_$([ "$COSIM_STATIC_PROPS" = "1" ] || echo no)staticprops

@@ -9,6 +9,16 @@ max_speed_mps null null
 conditioning_speed_scale float 0x1.0000000000000p+1
 brake_limit_random_max_mps2 null null
 accel_scale_random_max null null
+steer_limit_random_max_rad null null
+lateral_limit_random_max_mps2 null null
+swerve_jerk_mps3 null null
+grip_circle bool false
+rear_axle_random_max_ratio null null
+understeer_random_max_s2pm2 null null
+steer_lag_random_max_s null null
+accel_lag_random_max_s null null
+steer_offset_random_max_rad null null
+obs_measured_motion bool false
 spawn_lateral_offset_max_frac float 0x1.0000000000000p+0
 spawn_heading_max_deg float 0x1.e000000000000p+4
 pose_noise_xy_m float 0x1.999999999999ap-6

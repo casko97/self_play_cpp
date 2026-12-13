@@ -696,17 +696,21 @@ int spc_random_permutation(spc_stream_t stream, const int32_t *index, int64_t n,
 //                  its float32 reciprocal), both clamped to [-1, 1]
 //   mode           the normalised table's row of the most probable class, the first of equal ones (torch.argmax)
 // The reference then widens the bf16 values to float32, as the output here holds them.
+// A policy with env.swerve_jerk_mps3 (ours) has 16 classes: the same arithmetic, every lane and every one of the 16
+// products taken by a class.
 #define SPC_EVAL_ACTION_CLASSES 12
+#define SPC_EVAL_ACTION_CLASSES_MAX 16
 enum { SPC_EVAL_ACTION_MEAN = 0, SPC_EVAL_ACTION_MODE = 1 };
 typedef struct SpcEvalActionTable {
-    float physical[SPC_EVAL_ACTION_CLASSES][2];    // class k: (longitudinal, lateral) jerk in m/s^3
-    float normalized[SPC_EVAL_ACTION_CLASSES][2];  // class k: the policy's action table, each in [-1, 1]
-    float long_negative_scale;                     // -JERK_LONG[0]: divides a negative longitudinal mean
-    float long_positive_scale;                     // JERK_LONG[last]: divides any other longitudinal mean
-    float lateral_scale;                           // JERK_LAT[last]
+    int32_t class_count;                               // SPC_EVAL_ACTION_CLASSES or SPC_EVAL_ACTION_CLASSES_MAX
+    float physical[SPC_EVAL_ACTION_CLASSES_MAX][2];    // class k: (longitudinal, lateral) jerk in m/s^3
+    float normalized[SPC_EVAL_ACTION_CLASSES_MAX][2];  // class k: the policy's action table, each in [-1, 1]
+    float long_negative_scale;                         // -JERK_LONG[0]: divides a negative longitudinal mean
+    float long_positive_scale;                         // JERK_LONG[last]: divides any other longitudinal mean
+    float lateral_scale;                               // sim_jerk_lat_scale
 } SpcEvalActionTable;
-// logits: f32 [rows][SPC_EVAL_ACTION_CLASSES]; actions_out: f32 [rows][2]. selection: SPC_EVAL_ACTION_MEAN or
-// SPC_EVAL_ACTION_MODE.
+// logits: f32 [rows][table.class_count]; actions_out: f32 [rows][2]. selection: SPC_EVAL_ACTION_MEAN or
+// SPC_EVAL_ACTION_MODE. Another class count is refused.
 int spc_eval_select_actions(spc_stream_t stream, const float *logits, int32_t rows, int32_t selection,
                             SpcEvalActionTable table, float *actions_out);
 
@@ -715,9 +719,10 @@ int spc_eval_select_actions(spc_stream_t stream, const float *logits, int32_t ro
 // the entropy of the distribution, and the most probable class (the first of equal ones) as a float. The
 // probabilities are spc_eval_select_actions' bit for bit; the entropy is -sum(p * (logit - logsumexp)) in float32
 // (the reference computes the same terms, its sum order may differ in the last bit: a displayed value).
-// logits: f32 [rows][SPC_EVAL_ACTION_CLASSES]; probs_out [rows][classes], entropy_out [rows], class_out [rows].
-int spc_eval_policy_outputs(spc_stream_t stream, const float *logits, int32_t rows, int32_t round_probs_to_bf16,
-                            float *probs_out, float *entropy_out, float *class_out);
+// logits: f32 [rows][class_count], class_count as in SpcEvalActionTable; probs_out [rows][class_count], entropy_out
+// [rows], class_out [rows].
+int spc_eval_policy_outputs(spc_stream_t stream, const float *logits, int32_t rows, int32_t class_count,
+                            int32_t round_probs_to_bf16, float *probs_out, float *entropy_out, float *class_out);
 // The "pool winners" of the replay pages (ocean/torch.py pool_slot_counts): a slot encoder run in float32 on every
 // slot of a row, valid or not, and per slot the number of the encoder's D features whose maximum over the slots it
 // holds (the first of equal ones). Three steps around two float32 products (gpu/linear.hpp linear_forward_f32):

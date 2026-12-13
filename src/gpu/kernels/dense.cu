@@ -542,7 +542,7 @@ __global__ void __launch_bounds__(HEAD_OUTPUT_THREADS)
 }
 
 // Vectorized 4-column-per-thread (8-byte coalesced uint2 loads/stores) head output backward kernel for exact compile-
-// time output widths (1 for critic, 12 for actor) when pointers and strides are 8-byte aligned and in_width % 4 == 0:
+// time output widths (1 for critic, 12 for actor, 16 for an actor with env.swerve_jerk_mps3) when pointers and strides are 8-byte aligned and in_width % 4 == 0:
 // halves global memory instructions and shared-memory gradient reads while preserving exact row-order sums.
 constexpr int HEAD_OUTPUT_VEC4_THREADS = 64;
 
@@ -1030,7 +1030,7 @@ int spc_head_output_backward_bf16_strided(spc_stream_t stream, const uint16_t *i
     const auto aligned8 = [](const void *pointer) { return ((uintptr_t) pointer & 7u) == 0; };
     float *weight_partial = partial_scratch;
     float *bias_partial = partial_scratch + spc_column_sum_partial_rows(row_count) * weight_count;
-    const bool vec4_ok = (out_width == 1 || out_width == 12) && in_width % 4 == 0 && in_row_stride % 4 == 0 &&
+    const bool vec4_ok = (out_width == 1 || out_width == 12 || out_width == 16) && in_width % 4 == 0 && in_row_stride % 4 == 0 &&
                          grad_in_row_stride % 4 == 0 && aligned8(in) && aligned8(weight) && aligned8(grad_in) &&
                          ((uintptr_t) weight_partial & 15u) == 0;
     if (vec4_ok) {
@@ -1043,8 +1043,12 @@ int spc_head_output_backward_bf16_strided(spc_stream_t stream, const uint16_t *i
             head_output_backward_vec4_kernel<1, 8><<<blocks, threads, 0, stream>>>(
                 in, in_row_stride, weight, grad_out, row_count, in_width, blocks_per_chunk, weight_partial,
                 bias_partial, grad_in, grad_in_row_stride);
-        } else {
+        } else if (out_width == 12) {
             head_output_backward_vec4_kernel<12, 4><<<blocks, threads, 0, stream>>>(
+                in, in_row_stride, weight, grad_out, row_count, in_width, blocks_per_chunk, weight_partial,
+                bias_partial, grad_in, grad_in_row_stride);
+        } else {
+            head_output_backward_vec4_kernel<16, 4><<<blocks, threads, 0, stream>>>(
                 in, in_row_stride, weight, grad_out, row_count, in_width, blocks_per_chunk, weight_partial,
                 bias_partial, grad_in, grad_in_row_stride);
         }

@@ -309,6 +309,8 @@ int spc_rollout_step(spc_stream_t stream, const SpcRolloutStep *step) {
     }
     if (step->action_count == 12) {
         rollout_step_kernel<12><<<grid_for(step->row_count), THREADS, 0, stream>>>(*step);
+    } else if (step->action_count == 16) {
+        rollout_step_kernel<16><<<grid_for(step->row_count), THREADS, 0, stream>>>(*step);
     } else {
         rollout_step_kernel<0><<<grid_for(step->row_count), THREADS, 0, stream>>>(*step);
     }
@@ -380,6 +382,8 @@ int spc_ppo_policy_loss(spc_stream_t stream, const SpcPolicyLoss *loss) {
     }
     if (loss->action_count == 12) {
         policy_loss_kernel<12><<<grid_for(loss->row_count), THREADS, 0, stream>>>(*loss);
+    } else if (loss->action_count == 16) {
+        policy_loss_kernel<16><<<grid_for(loss->row_count), THREADS, 0, stream>>>(*loss);
     } else {
         policy_loss_kernel<0><<<grid_for(loss->row_count), THREADS, 0, stream>>>(*loss);
     }

@@ -67,8 +67,10 @@ struct RolloutBuffer {
     cudaEvent_t main_stream_event = nullptr;
 };
 
-// Allocates the buffers and page-locks the env pool's observation buffer (cudaHostRegister).
-void rollout_buffer_create(gpu::Device &device, RolloutBuffer &rollout, EnvPool *pool, int horizon, int action_count);
+// Allocates the buffers and page-locks the env pool's observation buffer (cudaHostRegister). env: the pool's settings,
+// whose action table the policy's action_count classes are.
+void rollout_buffer_create(gpu::Device &device, RolloutBuffer &rollout, EnvPool *pool, const SimEnvConfig &env,
+                           int horizon, int action_count);
 // Releases the page locks, the copy stream and its events. Call before the env pool is destroyed; the device
 // buffers go with the device.
 void rollout_buffer_release_host(gpu::Device &device, RolloutBuffer &rollout);

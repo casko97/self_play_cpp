@@ -163,6 +163,19 @@ that number:
   longitudinal jerk, below training's 3.0 and 5.0 already, so those stay (`eval/cosim/README.md`, "The comfort
   thresholds against nuPlan's comfort limits"). The training ablation of the higher limit is based on `k_0161_1000`
   (user: "base should be 161").
+- **No hyperparameter sweep over sample budgets** (rungs of 1 B to 1 T samples, the training return as the target): reviewed,
+  and the user declined the proposal: "too much compute for too little potential gain". Section 1.4 holds what the review
+  measured. (In AGENTS.md section 12 until 2026-12-13.)
+- **The training car gets what the evaluations' cars are like, as options, one group a run and a fifth run with all**
+  (2026-12-13, to the plan of the report on vehicle dynamics, `docs/history/vehicle_dynamics.md`: "Ok implement it and execute
+  the plan doing the 4 ablations individually and a 5th one combining all. There is a lot of free GPUs right now you can queue
+  many runs in parallel."). Ten keys, all off by default (`sim/README.md`, "The car's options"), and the runs `k_0164_1000`
+  to `k_0168_1000` on `k_0162_1000`'s settings (`docs/training.md` section 4.2). Drawn and hidden is how a car answers, drawn
+  and told what it can do. The agent's readings of the plan: the faster sideways jerk is four more actions and not a wider
+  C_steer, whose cars could not steer finely; the grip is the told braking limit and has no hidden draw; understeer is per metre
+  of wheelbase, and the lateral limit and the comfort thresholds are the road's, so for an understeering car more of its command
+  (the thresholds themselves stay, the item above). No tyre model is among them; the user asked why ("I do not see any plan
+  to use a tyre model in your plan even though it is so cheap. Why?"), and a sixth run with one is not decided.
 - **Training's wrecks may leave, as an option, and one run tries it** (2026-12-13, to the finding that the vehicles that
   stand for long in training are wrecks, which never move, and that the policy drives around them: "Implement that and
   queue a training run as an ablation."). `env.wreck_clear_share` (0 by default; `sim/README.md`, "Wrecks that are

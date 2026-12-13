@@ -33,9 +33,9 @@ struct EvalError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-// The action tables of sim_api.h in the form spc_eval_select_actions takes (ocean/torch.py action_table,
-// action_table_physical and the three scales).
-SpcEvalActionTable eval_action_table();
+// The action tables of sim_api.h for this env config in the form spc_eval_select_actions takes (ocean/torch.py
+// action_table, action_table_physical and the three scales): the reference's 12 classes, or 16 with env.swerve_jerk_mps3.
+SpcEvalActionTable eval_action_table(const SimEnvConfig &env);
 
 // The policy of the run for the evaluation's observation layout, with the model file's parameters. Throws EvalError
 // when the file does not fit (another design, missing tensors).

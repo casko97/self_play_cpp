@@ -74,13 +74,24 @@ _Static_assert(sizeof(Log) % sizeof(float) == 0, "Log must hold only floats");
 #define SIM_CONDITIONING_ACCEL_SCALE 1.0   /* drive.py conditioning_accel_scale */
 #define SIM_USE_EXACT_EPISODE_SEED 0 /* eval_mode and eval_scenario_seeds only */
 /* cosim_partner_slots, cosim_eval_semantics and conditioning_accel_scale (drive.py defaults) of every environment but
- * a co-sim's */
-static const SimCosimSettings SIM_NO_COSIM = {0, 0, SIM_CONDITIONING_ACCEL_SCALE, 0.0};
+ * a co-sim's; the limits behind them at the reference's values */
+static const SimCosimSettings SIM_NO_COSIM = {0, 0, SIM_CONDITIONING_ACCEL_SCALE, 0.0, 0.0, 0.0};
 /* env.brake_limit_random_max_mps2 is above -ACCEL_LONG_LIMIT[0] and at most this (twice what a car's tyres give) */
 #define SIM_BRAKE_LIMIT_RANDOM_MAX_CEILING_MPS2 20.0
 /* env.accel_scale_random_max is above C_acc's reference top (REWARD_BOUNDS) and at most this: 4 x 2.5 m/s^2 = 10 m/s^2,
    about what a car's tyres give */
 #define SIM_ACCEL_SCALE_RANDOM_MAX_CEILING 4.0
+/* The car's options (sim/README.md "The car's options"). Each key is above the value that the evaluations without a
+ * co-simulation use, so that this value lies in the trained range, and at most the ceiling */
+#define SIM_STEER_LIMIT_EVAL_RAD 0.55 /* MAX_STEERING_ANGLE_RAD, the decimal and not the float's double */
+#define SIM_REAR_AXLE_EVAL_RATIO 0.28 /* REAR_AXLE_RATIO_EVAL, likewise */
+#define SIM_STEER_LIMIT_RANDOM_MAX_CEILING_RAD 1.2         /* nuPlan's car steers by 1.05 rad */
+#define SIM_LATERAL_LIMIT_RANDOM_MAX_CEILING_MPS2 12.0     /* more than a road car's tyres give */
+#define SIM_SWERVE_JERK_CEILING_MPS3 40.0                  /* 12 m/s^2 in one step of 0.3 s */
+#define SIM_REAR_AXLE_RANDOM_MAX_CEILING_RATIO 0.5         /* the rear bumper */
+#define SIM_UNDERSTEER_RANDOM_MAX_CEILING_S2PM2 0.01       /* half the turn at 10 m/s */
+#define SIM_LAG_RANDOM_MAX_CEILING_S 1.0                   /* three steps of 0.3 s */
+#define SIM_STEER_OFFSET_RANDOM_MAX_CEILING_RAD 0.3        /* 17 degrees */
 /* Seeds must survive the binding's non-negative int64 conversion (binding.c:19-36). */
 #define SIM_SEED_LIMIT (UINT64_C(1) << 63)
 
@@ -139,12 +150,19 @@ int sim_scripted_pedestrian_slots(const SimEnvConfig *config, int agents_in_env)
 
 /* ---- Observation layout and action tables ---- */
 
+/* A key that is null is 0 in Drive: off */
+static float sim_optional_f32(const SimOptionalDouble *key) {
+    return key->has_value ? (float) key->value : 0.0f;
+}
+
 void sim_observation_layout(const SimEnvConfig *config, SimObservationLayout *layout) {
     SimDerivedConfig derived;
     sim_derive_config(config, &derived);
-    layout->ego_feature_count = EGO_FEATURES;
+    layout->ego_feature_count = EGO_FEATURES + (config->obs_measured_motion ? MEASURED_MOTION_OBS_FEATURES : 0);
     layout->reward_coefficient_count = !config->reward_conditioning ? 0
-        : NUM_REWARD_COEFS + (config->brake_limit_random_max_mps2.has_value ? BRAKE_LIMIT_OBS_FEATURES : 0);
+        : NUM_REWARD_COEFS + (config->brake_limit_random_max_mps2.has_value ? BRAKE_LIMIT_OBS_FEATURES : 0)
+            + (config->steer_limit_random_max_rad.has_value ? STEER_LIMIT_OBS_FEATURES : 0)
+            + (config->lateral_limit_random_max_mps2.has_value ? LATERAL_LIMIT_OBS_FEATURES : 0);
     layout->goal_feature_count = config->num_goals * GOAL_FEATURES;
     layout->context_feature_count = layout->reward_coefficient_count + layout->goal_feature_count;
     layout->partner_slot_count = config->obs_slots_partners_n;
@@ -182,8 +200,10 @@ void sim_observation_layout(const SimEnvConfig *config, SimObservationLayout *la
     probe.obs_slots_traffic_controls_n = config->obs_slots_traffic_controls_n;
     probe.obs_traffic_light_yellow_remaining = (int) config->obs_traffic_light_yellow_remaining;
     probe.reward_conditioning = (int) config->reward_conditioning;
-    probe.brake_limit_random_max_mps2
-        = config->brake_limit_random_max_mps2.has_value ? (float) config->brake_limit_random_max_mps2.value : 0.0f;
+    probe.brake_limit_random_max_mps2 = sim_optional_f32(&config->brake_limit_random_max_mps2);
+    probe.steer_limit_random_max_rad = sim_optional_f32(&config->steer_limit_random_max_rad);
+    probe.lateral_limit_random_max_mps2 = sim_optional_f32(&config->lateral_limit_random_max_mps2);
+    probe.obs_measured_motion = (int) config->obs_measured_motion;
     probe.num_goals = config->num_goals;
     probe.reward_mode = (int) config->reward_mode;
     probe.human_pose_reward = (float) config->human_pose_reward;
@@ -209,19 +229,40 @@ const float *sim_jerk_lat_values(int *count) {
     return JERK_LAT;
 }
 
-int sim_discrete_action_count(void) {
-    return NUM_JERK_LONG_ACTIONS * NUM_JERK_LAT_ACTIONS;
+_Static_assert(NUM_JERK_LONG_ACTIONS * NUM_JERK_LAT_ACTIONS + NUM_SWERVE_ACTIONS == SIM_DISCRETE_ACTIONS_MAX,
+               "SIM_DISCRETE_ACTIONS_MAX");
+
+int sim_discrete_action_count(const SimEnvConfig *config) {
+    return NUM_JERK_LONG_ACTIONS * NUM_JERK_LAT_ACTIONS + (config->swerve_jerk_mps3.has_value ? NUM_SWERVE_ACTIONS : 0);
 }
 
-void sim_discrete_action_table(float *table) {
+float sim_jerk_lat_scale(const SimEnvConfig *config) {
+    return config->swerve_jerk_mps3.has_value ? (float) config->swerve_jerk_mps3.value
+                                              : JERK_LAT[NUM_JERK_LAT_ACTIONS - 1];
+}
+
+void sim_discrete_action_jerks(const SimEnvConfig *config, float *jerks) {
+    const int product = NUM_JERK_LONG_ACTIONS * NUM_JERK_LAT_ACTIONS;
+    for (int class_idx = 0; class_idx < product; class_idx++) {
+        jerks[2 * class_idx] = JERK_LONG[class_idx / NUM_JERK_LAT_ACTIONS];
+        jerks[2 * class_idx + 1] = JERK_LAT[class_idx % NUM_JERK_LAT_ACTIONS];
+    }
+    for (int class_idx = product; class_idx < sim_discrete_action_count(config); class_idx++) {
+        const int swerve_idx = class_idx - product;
+        jerks[2 * class_idx] = SWERVE_JERK_LONG[swerve_idx / 2];
+        jerks[2 * class_idx + 1] = swerve_idx % 2 == 0 ? -sim_jerk_lat_scale(config) : sim_jerk_lat_scale(config);
+    }
+}
+
+void sim_discrete_action_table(const SimEnvConfig *config, float *table) {
     const float long_negative_scale = -JERK_LONG[0];
     const float long_positive_scale = JERK_LONG[NUM_JERK_LONG_ACTIONS - 1];
-    const float lat_scale = JERK_LAT[NUM_JERK_LAT_ACTIONS - 1];
-    for (int class_idx = 0; class_idx < sim_discrete_action_count(); class_idx++) {
-        float jerk_long = JERK_LONG[class_idx / NUM_JERK_LAT_ACTIONS];
-        float jerk_lat = JERK_LAT[class_idx % NUM_JERK_LAT_ACTIONS];
+    const float lat_scale = sim_jerk_lat_scale(config);
+    sim_discrete_action_jerks(config, table);
+    for (int class_idx = 0; class_idx < sim_discrete_action_count(config); class_idx++) {
+        float jerk_long = table[2 * class_idx];
         table[2 * class_idx] = jerk_long < 0.0f ? jerk_long / long_negative_scale : jerk_long / long_positive_scale;
-        table[2 * class_idx + 1] = jerk_lat / lat_scale;
+        table[2 * class_idx + 1] /= lat_scale;
     }
 }
 
@@ -402,6 +443,36 @@ int sim_validate_env_config(const SimEnvConfig *config, char *error, size_t erro
              && c->accel_scale_random_max.value <= SIM_ACCEL_SCALE_RANDOM_MAX_CEILING)) {
         return sim_fail(error, error_capacity, "accel_scale_random_max must be null or above %g and at most %g",
                         (double) REWARD_BOUNDS[REWARD_COEF_ACC].max_val, SIM_ACCEL_SCALE_RANDOM_MAX_CEILING);
+    }
+    /* the car's options (ours): above the first value, at most the second */
+    const struct {
+        const char *name;
+        const SimOptionalDouble *key;
+        double above, at_most;
+    } car_options[] = {
+        {"steer_limit_random_max_rad", &c->steer_limit_random_max_rad, SIM_STEER_LIMIT_EVAL_RAD,
+         SIM_STEER_LIMIT_RANDOM_MAX_CEILING_RAD},
+        {"lateral_limit_random_max_mps2", &c->lateral_limit_random_max_mps2, (double) ACCEL_LAT_LIMIT[1],
+         SIM_LATERAL_LIMIT_RANDOM_MAX_CEILING_MPS2},
+        {"swerve_jerk_mps3", &c->swerve_jerk_mps3, (double) JERK_LAT[NUM_JERK_LAT_ACTIONS - 1],
+         SIM_SWERVE_JERK_CEILING_MPS3},
+        {"rear_axle_random_max_ratio", &c->rear_axle_random_max_ratio, SIM_REAR_AXLE_EVAL_RATIO,
+         SIM_REAR_AXLE_RANDOM_MAX_CEILING_RATIO},
+        {"understeer_random_max_s2pm2", &c->understeer_random_max_s2pm2, 0.0, SIM_UNDERSTEER_RANDOM_MAX_CEILING_S2PM2},
+        {"steer_lag_random_max_s", &c->steer_lag_random_max_s, 0.0, SIM_LAG_RANDOM_MAX_CEILING_S},
+        {"accel_lag_random_max_s", &c->accel_lag_random_max_s, 0.0, SIM_LAG_RANDOM_MAX_CEILING_S},
+        {"steer_offset_random_max_rad", &c->steer_offset_random_max_rad, 0.0, SIM_STEER_OFFSET_RANDOM_MAX_CEILING_RAD},
+    };
+    for (size_t i = 0; i < sizeof car_options / sizeof car_options[0]; i++) {
+        if (car_options[i].key->has_value
+            && !(car_options[i].key->value > car_options[i].above && car_options[i].key->value <= car_options[i].at_most)) {
+            return sim_fail(error, error_capacity, "%s must be null or above %g and at most %g", car_options[i].name,
+                            car_options[i].above, car_options[i].at_most);
+        }
+    }
+    if (c->grip_circle && !c->brake_limit_random_max_mps2.has_value) {
+        return sim_fail(error, error_capacity,
+                        "grip_circle needs brake_limit_random_max_mps2: the circle's radius is the car's strongest braking");
     }
     if (!(c->wreck_clear_share >= 0.0 && c->wreck_clear_share <= 1.0)) {
         return sim_fail(error, error_capacity, "wreck_clear_share must be in [0, 1]");
@@ -600,6 +671,19 @@ static int sim_fill_drive_config(Drive *env, const SimEnvConfig *c, const SimCos
         = c->brake_limit_random_max_mps2.has_value ? (float) c->brake_limit_random_max_mps2.value : 0.0f;
     env->brake_limit_eval_mps2 = cosim->brake_limit_mps2 > 0.0 ? (float) cosim->brake_limit_mps2 : -ACCEL_LONG_LIMIT[0];
     env->accel_scale_random_max = c->accel_scale_random_max.has_value ? (float) c->accel_scale_random_max.value : 0.0f;
+    env->steer_limit_random_max_rad = sim_optional_f32(&c->steer_limit_random_max_rad);
+    env->steer_limit_eval_rad = cosim->steer_limit_rad > 0.0 ? (float) cosim->steer_limit_rad : MAX_STEERING_ANGLE_RAD;
+    env->lateral_limit_random_max_mps2 = sim_optional_f32(&c->lateral_limit_random_max_mps2);
+    env->lateral_limit_eval_mps2
+        = cosim->lateral_limit_mps2 > 0.0 ? (float) cosim->lateral_limit_mps2 : ACCEL_LAT_LIMIT[1];
+    env->swerve_jerk_mps3 = sim_optional_f32(&c->swerve_jerk_mps3);
+    env->grip_circle = (int) c->grip_circle;
+    env->rear_axle_random_max_ratio = sim_optional_f32(&c->rear_axle_random_max_ratio);
+    env->understeer_random_max_s2pm2 = sim_optional_f32(&c->understeer_random_max_s2pm2);
+    env->steer_lag_random_max_s = sim_optional_f32(&c->steer_lag_random_max_s);
+    env->accel_lag_random_max_s = sim_optional_f32(&c->accel_lag_random_max_s);
+    env->steer_offset_random_max_rad = sim_optional_f32(&c->steer_offset_random_max_rad);
+    env->obs_measured_motion = (int) c->obs_measured_motion;
     env->wreck_clear_share = (float) c->wreck_clear_share;
     env->goal_reach_requires_speed = (int) c->goal_reach_requires_speed;
     env->parking_goals = (int) c->parking_goal_share.has_value;
@@ -1203,19 +1287,31 @@ SimVecEnv *sim_vec_env_create_cosim(const SimEnvConfig *config, const SimCosimSe
                  acc_max, cosim->conditioning_accel_scale);
         return NULL;
     }
-    if (cosim->brake_limit_mps2 != 0.0) {
-        const double brake_min = (double) -ACCEL_LONG_LIMIT[0];
-        if (!config->brake_limit_random_max_mps2.has_value) {
-            sim_fail(error, error_capacity,
-                     "brake_limit_mps2 needs a run trained with env.brake_limit_random_max_mps2. Got: %.17g",
-                     cosim->brake_limit_mps2);
+    /* ours: the car's limits that training draws and tells */
+    const struct {
+        const char *name, *key_name;
+        double limit, trained_min;
+        const SimOptionalDouble *key;
+    } limits[] = {
+        {"brake_limit_mps2", "brake_limit_random_max_mps2", cosim->brake_limit_mps2, (double) -ACCEL_LONG_LIMIT[0],
+         &config->brake_limit_random_max_mps2},
+        {"steer_limit_rad", "steer_limit_random_max_rad", cosim->steer_limit_rad, (double) STEER_LIMIT_RANDOM_MIN_RAD,
+         &config->steer_limit_random_max_rad},
+        {"lateral_limit_mps2", "lateral_limit_random_max_mps2", cosim->lateral_limit_mps2, (double) ACCEL_LAT_LIMIT[1],
+         &config->lateral_limit_random_max_mps2},
+    };
+    for (size_t i = 0; i < sizeof limits / sizeof limits[0]; i++) {
+        if (limits[i].limit == 0.0) {
+            continue;
+        }
+        if (!limits[i].key->has_value) {
+            sim_fail(error, error_capacity, "%s needs a run trained with env.%s. Got: %.17g", limits[i].name,
+                     limits[i].key_name, limits[i].limit);
             return NULL;
         }
-        if (!(brake_min <= cosim->brake_limit_mps2
-              && cosim->brake_limit_mps2 <= config->brake_limit_random_max_mps2.value)) {
-            sim_fail(error, error_capacity,
-                     "brake_limit_mps2 must be within the trained range [%.17g, %.17g]. Got: %.17g", brake_min,
-                     config->brake_limit_random_max_mps2.value, cosim->brake_limit_mps2);
+        if (!(limits[i].trained_min <= limits[i].limit && limits[i].limit <= limits[i].key->value)) {
+            sim_fail(error, error_capacity, "%s must be within the trained range [%.17g, %.17g]. Got: %.17g",
+                     limits[i].name, limits[i].trained_min, limits[i].key->value, limits[i].limit);
             return NULL;
         }
     }
@@ -2198,6 +2294,18 @@ int sim_cosim_set_agent_states(SimVecEnv *vec, int count, const int *idx, const 
     return 0;
 }
 
+int sim_cosim_set_agent_measured_motion(SimVecEnv *vec, int count, const int *idx, const float *yaw_rate,
+                                        const float *accel_long, char *error, size_t error_capacity) {
+    sim_enter(vec, 0);
+    int status = c_set_agent_measured_motion(sim_cosim_env(vec), count, idx, yaw_rate, accel_long);
+    sim_leave();
+    if (status != 0) {
+        return sim_fail(error, error_capacity,
+                        "set_agent_measured_motion: agent index out of range or a non-finite yaw rate or acceleration");
+    }
+    return 0;
+}
+
 int sim_cosim_set_agent_sizes(SimVecEnv *vec, int count, const int *idx, const float *length, const float *width,
                               char *error, size_t error_capacity) {
     sim_enter(vec, 0);
@@ -2324,4 +2432,5 @@ void sim_cosim_constants(SimCosimConstants *constants) {
     constants->accel_scale_min = REWARD_BOUNDS[REWARD_COEF_ACC].min_val;
     constants->accel_scale_max = REWARD_BOUNDS[REWARD_COEF_ACC].max_val;
     constants->stop_sign_trigger_half_depth_m = STOP_SIGN_TRIGGER_HALF_DEPTH_M;
+    constants->steer_limit_random_min_rad = (double) STEER_LIMIT_RANDOM_MIN_RAD;
 }

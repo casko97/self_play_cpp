@@ -836,9 +836,9 @@ int run_self_play_red_lights(int64_t steps, const std::string &run_dir, int list
     spc::preload_map_cache(config, map_files);
     const size_t rows = static_cast<size_t>(config.num_agents);
     const size_t row_floats = static_cast<size_t>(spc::observation_layout(config).row_float_count);
-    const int action_count = sim_discrete_action_count();
+    const int action_count = sim_discrete_action_count(&config);
     std::vector<float> action_table(static_cast<size_t>(action_count) * 2);
-    sim_discrete_action_table(action_table.data());
+    sim_discrete_action_table(&config, action_table.data());
 
     // worker 0 by line (the reference's rule), worker 1 by lane; the same seed, the same actions
     struct Buffers {

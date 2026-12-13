@@ -36,12 +36,19 @@ inline constexpr int kCosimScenarioLengthMarginSteps = 2;
 inline constexpr double kCosimPerceivedSizeMarginM = 0.2;
 inline constexpr double kCosimStandstillJerkDeadbandMps3 = 1.5;
 
+inline constexpr double kDriveWheelbasePerLength = 0.6;  // DRIVE_WHEELBASE_PER_LENGTH: the jerk model's car
+
 struct CosimCarlaSettings {
     std::string town_bin;                       // the town's map file (map_dir; num_maps 1)
     double tick_dt = 0.05;                      // CARLA's fixed_delta_seconds: the shadow env's dt
     std::optional<double> max_speed_mps;        // COSIM_MAX_SPEED_MPS; nullopt: the run's own cap
     std::optional<int> obs_slots_partners_n;    // COSIM_OBS_SLOTS_PARTNERS_N; nullopt: the run's
     std::optional<double> brake_limit_mps2 = std::nullopt;  // COSIM_BRAKE_LIMIT_MPS2 (ours); nullopt: the 5 m/s^2
+    // COSIM_STEER_LIMIT_RAD and COSIM_LATERAL_LIMIT_MPS2 (ours; sim/README.md "The car's options"): the ego's largest
+    // steering angle, as that of the jerk model's car of its length, and its largest lateral acceleration; nullopt: the
+    // reference's 0.55 rad and 4 m/s^2
+    std::optional<double> steer_limit_rad = std::nullopt;
+    std::optional<double> lateral_limit_mps2 = std::nullopt;
     // COSIM_ACCEL_LIMIT_MPS2 (ours): the ego's positive acceleration cap, m/s^2, as C_acc = it / ACCEL_LONG_LIMIT[1];
     // nullopt: C_acc 1, the reference's 2.5 m/s^2
     std::optional<double> accel_limit_mps2 = std::nullopt;
@@ -62,7 +69,9 @@ struct CosimEnvSetup {
 // run: the run's settings (TrainerConfig loaded from its config_full.yaml or config.yaml). Refuses a speed cap
 // outside the run's trained C_vel range [base / scale, base * scale] (cosim_max_speed_mps) and a partner slot count
 // below 1, with the reference's messages, and (ours) a braking limit outside the run's trained range
-// [5, env.brake_limit_random_max_mps2], or any for a run trained without that key, an acceleration cap outside the
+// [5, env.brake_limit_random_max_mps2], or any for a run trained without that key, and so for the steering limit
+// ([0.5, env.steer_limit_random_max_rad]) and the lateral limit ([4, env.lateral_limit_random_max_mps2]), an acceleration
+// cap outside the
 // run's trained C_acc range times 2.5 m/s^2 ([1.665, 3.75], or up to 2.5 x env.accel_scale_random_max), a goal radius
 // outside the range every run draws it from ([2, 12] m), and a size margin or a standstill deadband below 0 or not
 // finite.
@@ -75,6 +84,11 @@ std::expected<CosimEnvSetup, std::string> cosim_carla_env_setup(const TrainerCon
 inline constexpr double kNuplanComfortMaxLonAccelMps2 = 2.40;  // ego_lon_acceleration_statistics.yaml max_lon_accel
 inline constexpr double kNuplanComfortAccelMargin = 0.96;      // COMFORT_ACCEL_MARGIN
 inline constexpr double kNuplanEgoAccelCapMps2 = kNuplanComfortAccelMargin * kNuplanComfortMaxLonAccelMps2;
+
+// KinematicBicycleModel's max_steering_angle (nuplan-devkit), pi / 3: what a run trained with
+// env.steer_limit_random_max_rad is told, within its trained range. The ego's wheelbase, 3.089 m, is the jerk model's
+// for its length, 0.6 x 5.176 m, to half a percent, so the angle needs no conversion.
+inline constexpr double kNuplanMaxSteeringRad = 1.0471975511965976;
 
 struct CosimNuplanSettings {
     std::string city_bin;  // the city's map file (map_dir; num_maps 1)
@@ -107,6 +121,10 @@ struct CosimAlpasimSettings {
     int scenario_length = 20000;           // never truncate: sessions end from AlpaSim's side
     double dt = 0.1;                       // ShadowScene's control_dt
     double partner_split_length_m = 0.0;   // obs_partner_split_length_m when > 0
+    // The ego's length, m: for a run trained with env.steer_limit_random_max_rad, which is told the steering angle that
+    // turns the jerk model's car of this length as tightly as AlpaSim's car turns at its limit (alpasim_steering), within
+    // its trained range; 0: the reference's 0.55 rad
+    double ego_length_m = 0.0;
 };
 // shadow_scene.py teacher_max_speed_mps: base_max_speed_mps * conditioning_speed_scale of the run's env settings.
 double cosim_alpasim_max_speed_mps(const TrainerConfig &run);

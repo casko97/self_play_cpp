@@ -304,8 +304,12 @@ into `docs/history/` (search the folder for the title).
 Running:
 
 - **`k_0163_1000`: wrecks leave once someone waits for them** (`env.wreck_clear_share=0.75` on `k_0162_1000`'s settings;
-  user, 2026-12-13). Job 15152, waiting for rtx-06 or rtx-01; evaluations 15153 to 15155, comparison 15156. Why: a vehicle in the
-  route's way made the ego leave it in 22 of job 15125's 60 Town13 runs. `docs/history/town13_val.md`, "Blocked turns".
+  user, 2026-12-13). Job 15152; evaluations 15153 to 15155, comparison 15156. Why: a vehicle in the route's way made the
+  ego leave it in 22 of job 15125's 60 Town13 runs. `docs/history/town13_val.md`, "Blocked turns".
+
+- **The car's options: five full runs** (`k_0164_1000` to `k_0168_1000`; user, 2026-12-13): a training car more like the
+  evaluations' cars, four groups of options one by one and all together, against `k_0162_1000`. Jobs and state:
+  `docs/history/vehicle_dynamics.md`, "The five runs". A sixth with a tyre model is the user's call.
 
 Open, the newest first:
 
@@ -421,9 +425,6 @@ Open, the newest first:
   minibatches. In the CaRL run (section 1.3) four minibatches of 524,288 rows were 25 % of a rollout of horizon 64,
   near the 27.9 % that the threshold filter keeps in job 10770 (the user's condition: runs of about equal length),
   and every epoch had its four.
-- **A hyperparameter sweep over sample budgets** (rungs of 1 B to 1 T samples, the training return as the target) was
-  reviewed and the user declined the proposal: "too much compute for too little potential gain". Section 1.4 holds
-  what the review measured.
 - **The cluster's project folder became a git clone on 2026-12-01** (section 9.1). The whole suite passed there
   (section 9.3), but a real requeue by Slurm and two jobs building at the same time are untested in this layout.
 - **`tests/golden_large/`** (514 MB on the dev PC; the cluster's copy was deleted on 2026-12-01) is read by nothing

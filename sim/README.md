@@ -30,7 +30,7 @@ only through `sim_api.h`; it never duplicates a simulator constant.
 | `sim_validate_env_config` | `drive.py` `Drive.__init__` checks (drive.py:156-447), `binding.c` `my_shared` (binding.c:253-268) and `my_init` (binding.c:483-681) checks, in that order |
 | `sim_scripted_pedestrian_slots` | `drive.py` `_scripted_pedestrian_slots` (drive.py:637-640), Python `round(x, 6)` reproduced with correctly rounded printf/strtod |
 | `sim_observation_layout` | `drive.py` `num_obs` (drive.py:377-400) and `compute_effective_road_obs_count`; cross-checked against `drive.h` `compute_observation_size` on every call |
-| `sim_discrete_action_table` | `ocean/torch.py` `action_table` (torch.py:270-283), float32 |
+| `sim_discrete_action_table` | `ocean/torch.py` `action_table` (torch.py:270-283), float32; four classes more with `env.swerve_jerk_mps3` (ours) |
 | `sim_partition_plan` | `binding.c` `my_shared` (binding.c:206-397) with `eval_mode` 0 |
 | `sim_vec_env_create` | `env_binding.h` `env_init` + `vectorize` (env_binding.h:17-162), `binding.c` `my_init` with the kwargs of `drive.py` `_env_init_kwargs` (drive.py:523-635) |
 | `sim_vec_env_reset` / `_step` / `_destroy` | `env_binding.h` `vec_reset` (with `my_reseed`), `vec_step`, `vec_close` |
@@ -170,6 +170,76 @@ co-simulation may name with and without the key), `tests/env/test_fast_observati
 float32 and float16), `tests/config/test_trainer_config.cpp` (default, override, both files),
 `tests/env/test_env_config.cpp` (refused values: the env section's checks, which the trainer runs at its start),
 `tests/cosim/test_cosim_shadow.cpp` (`COSIM_ACCEL_LIMIT_MPS2` up to 7.5 m/s² for a run trained with 3.0).
+
+## The car's options
+
+GigaFlow's car is the same for every agent but for its size, its strength and how hard it answers: it turns about the centre of
+its box, steers by 31.5 degrees and corners at 4 m/s² at most, and does at once and exactly what it is told. The cars of the
+evaluations do not: they turn about the rear axle, turn tighter, answer 0.05 to 0.4 s late, and AlpaSim's and CARLA's turn less
+the faster they drive (`docs/history/vehicle_dynamics.md`). Ten keys (ours, 2026-12-13; user, to the plan of the vehicle
+dynamics report: "Ok implement it and execute the plan doing the 4 ablations individually and a 5th one combining all") make the
+training car more like them. All are off by default; then nothing is drawn and `move_dynamics` computes the reference's bits.
+What a car *can do* is drawn per agent and episode and told; how it *answers* is drawn and hidden. The draws are
+`draw_car`'s, one per key that is on, behind the braking limit's in `generate_reward_coefs`; without `reward_randomization`
+(the evaluations) the value in the last column holds.
+
+| Key (`env.`) | The car | Drawn from | Told | Evaluation |
+|---|---|---|---|---|
+| `steer_limit_random_max_rad` | its largest steering angle, in place of 0.55 rad | U(0.5, key) | one column | 0.55; a co-simulation's `steer_limit_rad` |
+| `lateral_limit_random_max_mps2` | its largest lateral acceleration, in place of 4 m/s² | U(4, key) | one column | 4; a co-simulation's `lateral_limit_mps2` |
+| `swerve_jerk_mps3` | four actions more: this lateral jerk to either side while the acceleration is held or falls by 15 m/s³ | | its own actions | the same |
+| `grip_circle` | braking, driving and cornering share a circle whose radius is its strongest braking (`brake_limit_random_max_mps2`, which the key needs) | | by the braking limit | 8 m/s² at least |
+| `rear_axle_random_max_ratio` | turns about its rear axle, this share of its length behind the box centre | U(0.25, key) | no | 0.28 |
+| `understeer_random_max_s2pm2` | drives tan(steering) / (wheelbase (1 + k v²)) | k ~ U(0, key) | no | 0 |
+| `steer_lag_random_max_s` | its wheels follow the steering by a first-order lag | U(0, key) | no | 0 |
+| `accel_lag_random_max_s` | its acceleration follows the command by a first-order lag | U(0, key) | no | 0 |
+| `steer_offset_random_max_rad` | once a minute on average its wheels stand off the steering for 0.3 to 0.6 s | U(-key, key) | no | never |
+| `obs_measured_motion` | | | what the car really does, three columns | the same |
+
+- **The rear axle.** The arc of a step is the rear axle's, and the box centre lies `rear_axle_ratio` × length ahead of it along
+  the heading. The stored velocity stays the car's speed along its heading, which is the same at every point between the axles;
+  the sideways swing of the centre (up to the ratio × length × yaw rate) is not in it. 0.25 to 0.34 spans CARLA's Lincoln (0.26),
+  nuPlan's and AlpaSim's cars (0.28) and the classes from small car to truck of a PufferDrive fork (0.30 to 0.34).
+- **The steering limit** replaces `MAX_STEERING_ANGLE_RAD`; the rate of 0.6 rad/s stays. `c_set_agent_states` lets a
+  co-simulation's car stand at a limit above `STEERING_LIMIT`.
+- **The swerves** are the classes 12 to 15 behind the reference's 12 (`sim_discrete_action_jerks`), so the policy has 16 logits, as many
+  as the bf16 heads and the evaluation's action kernel take; a full product of five lateral jerks would have 20. A lateral
+  action of 1 is then the key's jerk (`sim_jerk_lat_scale`). C_steer scales them as every lateral jerk.
+- **The grip circle** (`cut_to_grip`) cuts a demand beyond it back along its own direction, after the limits of each axis. So a
+  told braking limit is met when the car brakes straight, and less is left in a corner. This is what tyres do once they slide:
+  the car runs wide and does not spin, as one with stability control. It has no draw of its own: the braking limit's 5 to 11
+  m/s² are a wet and a dry road. In the evaluations the radius is 8 m/s² at least (`GRIP_EVAL_MPS2`): the 5 m/s² that the
+  reference's car brakes with there is a choice and not its tyres, and as a radius it would keep the car from braking and
+  cornering at once as the reference's does.
+- **The lags** are solved exactly over a step (`lag_behind_ramp` for the acceleration, whose command the reference integrates as a
+  straight line; `lag_behind_constant` for the steering, which the reference applies for the whole step), so a lag shorter than
+  the step of 0.3 s counts too. A car that stops has no acceleration left to catch up with.
+- **Understeer** is per metre of wheelbase, so that a short car answers as a long one: AlpaSim's car has k = 0.00122, CARLA's
+  0.00025 to 0.00065. `accel_lat` stays the command, what the steering would give without understeer. The lateral limit, the
+  comfort thresholds and the grip circle are the road's: an understeering car may ask for 1 + k v² times as much
+  (`lateral_command_limit_mps2`), or it could not follow a motorway's curve at 30 m/s. A co-simulation does not know how its car
+  understeers and allows what the key's value would need.
+- **The steering offset** is CARLA's ControlLoss scenario, which adds up to 3.4 degrees to the steering near three patches. Its
+  effect is at most 3 m/s² (`STEER_OFFSET_MAX_ACCEL_MPS2`): the angle that nudges a car in town would throw it off a motorway.
+- **The measured motion** (`write_ego_obs`): yaw rate in rad/s, longitudinal acceleration over 5 and speed × yaw rate over 4 m/s²,
+  the scales of the commands' columns, behind the ego's 11. The commands' columns stay the commands, as in every co-simulation.
+  A policy without memory sees in the pair how its car answers. The pose noise is not in it. A co-simulation writes it
+  with `sim_cosim_set_agent_measured_motion` (`src/cosim/README.md`).
+- **A replay ego** (`init_dynamics_state_from_log`) starts on the log's path: an understeering one steers for more than the path takes.
+
+The layout: a column each for the steering and the lateral limit behind the braking limit's (`write_limit_obs`, shared with the fast
+path; -1 at the low end of the draw, 1 at the key), three for the measured motion, so another model for each of them, for the
+swerves another output layer. Not in it: the reaction of IDM and PDM cars, which keep their own models. A tyre model: what one
+adds at a step of 0.3 s is the build-up of the side force within 0.05 to 0.1 s; its steady state is the understeer, and
+its end the grip circle (`docs/history/vehicle_dynamics.md`).
+
+Tests: `c_tests/test_drive_car_options.c` (without the keys nothing is drawn and nothing read; each draw's range and the
+generator's state; a car drawn without lag, understeer and offset drives the reference's path bit for bit; the rear axle's path is
+the reference's centre's; the limits, the swerve, the circle; the lags against 30,000 Euler steps; a steady turn; a replay
+start; the offset's rate, length and worth; the columns), `tests/sim/test_sim_api.cpp` (refused values, the layout, the action
+table, what a co-simulation may name), `tests/env/test_fast_observations.cpp` (the fast paths with every key on, float32 and
+float16), `tests/cosim/` (what each co-simulation tells and measures). Breaking the C code in 29 places, one at a time, fails the
+first of them every time (2026-12-13).
 
 ## Wrecks that are cleared
 

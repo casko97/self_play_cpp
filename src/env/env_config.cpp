@@ -69,6 +69,14 @@ std::string accel_scale_random_max(const char *key, double value) {
     return std::isfinite(value) && value > 1.5 && value <= 4.0 ? std::string()
                                                                 : schema_error(key, "must be null or above 1.5 and at most 4");
 }
+// The car's options (ours, sim/README.md "The car's options"): null, or above the value of the evaluations and at most a
+// ceiling (the same bounds as sim_validate_env_config)
+std::string null_or_above(const char *key, const SimOptionalDouble &value, double above, double at_most) {
+    if (!value.has_value || (std::isfinite(value.value) && value.value > above && value.value <= at_most)) {
+        return std::string();
+    }
+    return schema_error(key, std::format("must be null or above {} and at most {}", above, at_most).c_str());
+}
 std::string finite_number(const char *key, double value) {
     return std::isfinite(value) ? std::string() : schema_error(key, "must be finite");
 }
@@ -89,6 +97,17 @@ std::string field_constraint_error(const SimEnvConfig &c) {
         c.accel_scale_random_max.has_value
             ? accel_scale_random_max("accel_scale_random_max", c.accel_scale_random_max.value)
             : std::string(),
+        null_or_above("steer_limit_random_max_rad", c.steer_limit_random_max_rad, 0.55, 1.2),
+        null_or_above("lateral_limit_random_max_mps2", c.lateral_limit_random_max_mps2, 4.0, 12.0),
+        null_or_above("swerve_jerk_mps3", c.swerve_jerk_mps3, 4.0, 40.0),
+        c.grip_circle && !c.brake_limit_random_max_mps2.has_value
+            ? schema_error("grip_circle", "needs env.brake_limit_random_max_mps2, the circle's radius")
+            : std::string(),
+        null_or_above("rear_axle_random_max_ratio", c.rear_axle_random_max_ratio, 0.28, 0.5),
+        null_or_above("understeer_random_max_s2pm2", c.understeer_random_max_s2pm2, 0.0, 0.01),
+        null_or_above("steer_lag_random_max_s", c.steer_lag_random_max_s, 0.0, 1.0),
+        null_or_above("accel_lag_random_max_s", c.accel_lag_random_max_s, 0.0, 1.0),
+        null_or_above("steer_offset_random_max_rad", c.steer_offset_random_max_rad, 0.0, 0.3),
         probability("spawn_lateral_offset_max_frac", c.spawn_lateral_offset_max_frac),
         nonnegative_number("spawn_heading_max_deg", c.spawn_heading_max_deg),
         nonnegative_number("pose_noise_xy_m", c.pose_noise_xy_m),

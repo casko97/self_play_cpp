@@ -206,6 +206,17 @@ approval of exactly this:
   defaults. Jobs 15135 (check: the suite passed, the trainer refused the run's wandb tag of 66 characters, 64 are allowed;
   15136 to 15140 behind it were cancelled), 15151 (the rest of the check, passed), 15152 (run), 15153 to 15155 (evaluations),
   and 15156, a comparison with `k_0162_1000` on 64 CPUs in `low`. `submit.sh` lets the trainer check the settings first now;
+- (user, 2026-12-13, to the plan of the vehicle dynamics report: "Ok implement it and execute the plan doing the 4 ablations
+  individually and a 5th one combining all. There is a lot of free GPUs right now you can queue many runs in parallel.") the
+  full runs `k_0164_1000` to `k_0168_1000`: `k_0162_1000`'s command (7 ranks, seed 1000, the default 375 B rows,
+  `env.brake_limit_random_max_mps2=11`, `env.accel_scale_random_max=3.0`, nuPlan and self-play in the job) with one group of
+  the car's options each (`docs/training.md` section 4.2) and all of them in the last, side by side on any free node, in
+  `dev` and, beyond what `dev` allows this account, in `low`; from the scratch tree `experiments/scratch/trees/car_options`
+  (the clone's `e83e7bc` with `car_options.patch` and `car_options_eval.patch` of `experiments/scratch/car_options/`, checked by
+  `car_options_eval.files.sha256`; the scripts beside them), behind check jobs on `rtx-01` (build, suite, three epochs of each
+  run's settings); and
+  their evaluations: AlpaSim, longest6 v2 and Town13, reporting, and for `k_0166_1000` and `k_0168_1000` AlpaSim without the
+  correction of the commands too, without a report. The job numbers are in `docs/history/vehicle_dynamics.md`;
 - requests to the wandb server that create or update this trainer's runs in the projects `self_play_cpp` and
   `self_play_cpp_scratch` of the team `bern_jaeger-ke-sai`. No model upload, no deletion, no other project.
 
@@ -241,7 +252,9 @@ Once, for one benchmark (2026-11-24): a CPU-only job on another node with free C
 - **A node with a GPU fault takes every queued job in turn.** On 2026-12-01 23:57 `rtx-03` gave
   `cudaGetDeviceCount` error 999; three queued 8-GPU trainings started there one after the other and each failed
   within 2 seconds (jobs 12345 to 12347), as did another user's job. A failed job is not requeued. After a start,
-  look at `sacct` and the log, not only at the queue.
+  look at `sacct` and the log, not only at the queue. Again on 2026-12-13: `rtx-03` lost a GPU under a training that had
+  run for 3 minutes (job 15176, error 999 in `cudaStreamSynchronize`); the node's health check drained it (`sinfo -N -o
+  "%N %t %E"` names the reason), and the run went to another node.
 - **A started run is not a running run.** Look for the first epochs in `metrics.jsonl` a few minutes after the start:
   a training can hang without an error and hold its node until the time limit (section 6.12 has the signs and the
   way to find where).

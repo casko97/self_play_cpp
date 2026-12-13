@@ -258,9 +258,11 @@ TEST_CASE(action_tables_come_from_the_simulator) {
     CHECK_EQ(std::vector<float>(jerk_long, jerk_long + long_count), (std::vector<float>{-15.0f, -4.0f, 0.0f, 4.0f}));
     CHECK_EQ(std::vector<float>(jerk_lat, jerk_lat + lat_count), (std::vector<float>{-4.0f, 0.0f, 4.0f}));
     CHECK_EQ(sim_action_float_count(), 2);
-    REQUIRE(sim_discrete_action_count() == 12);
+    SimEnvConfig config{};
+    REQUIRE(sim_discrete_action_count(&config) == 12);
+    CHECK_EQ(sim_jerk_lat_scale(&config), 4.0f);
     std::vector<float> table(24);
-    sim_discrete_action_table(table.data());
+    sim_discrete_action_table(&config, table.data());
     // class k = long_idx * 3 + lat_idx; long -4 -> -4 / 15 in float32 (torch.where(a < 0, a / -a[0], a / a[-1]))
     std::vector<float> expected;
     for (float long_value : {-1.0f, -4.0f / 15.0f, 0.0f, 1.0f}) {
@@ -270,6 +272,33 @@ TEST_CASE(action_tables_come_from_the_simulator) {
         }
     }
     CHECK_ARRAY_EQ(table, expected);
+    std::vector<float> jerks(24);
+    sim_discrete_action_jerks(&config, jerks.data());
+    for (size_t k = 0; k < 12; ++k) {
+        CHECK_EQ(jerks[2 * k], jerk_long[k / 3]);
+        CHECK_EQ(jerks[2 * k + 1], jerk_lat[k % 3]);
+    }
+}
+
+// env.swerve_jerk_mps3 (ours, sim/README.md "The car's options"): the reference's 12 classes keep their jerks and their
+// places, four swerves stand behind them, and a lateral action of 1 is the swerves' jerk.
+TEST_CASE(the_swerves_are_four_classes_behind_the_references) {
+    SimEnvConfig config{};
+    std::vector<float> reference(24), jerks(2 * SIM_DISCRETE_ACTIONS_MAX), table(2 * SIM_DISCRETE_ACTIONS_MAX);
+    sim_discrete_action_jerks(&config, reference.data());
+    config.swerve_jerk_mps3 = {true, 15.0};
+    CHECK(validation_error(config).empty());
+    REQUIRE(sim_discrete_action_count(&config) == 16);
+    CHECK_EQ(sim_jerk_lat_scale(&config), 15.0f);
+    sim_discrete_action_jerks(&config, jerks.data());
+    CHECK_ARRAY_EQ(std::vector<float>(jerks.begin(), jerks.begin() + 24), reference);
+    CHECK_ARRAY_EQ(std::vector<float>(jerks.begin() + 24, jerks.end()),
+                   (std::vector<float>{-15.0f, -15.0f, -15.0f, 15.0f, 0.0f, -15.0f, 0.0f, 15.0f}));
+    sim_discrete_action_table(&config, table.data());
+    for (size_t k = 0; k < 16; ++k) {
+        CHECK_EQ(table[2 * k], jerks[2 * k] < 0.0f ? jerks[2 * k] / 15.0f : jerks[2 * k] / 4.0f);
+        CHECK_EQ(table[2 * k + 1], jerks[2 * k + 1] / 15.0f);
+    }
 }
 
 TEST_CASE(default_config_is_valid) {
@@ -295,6 +324,17 @@ TEST_CASE(validation_rejects_what_the_reference_rejects) {
         {[](SimEnvConfig &c) { c.brake_limit_random_max_mps2 = {true, 20.5}; }, "brake_limit_random_max_mps2"},
         {[](SimEnvConfig &c) { c.accel_scale_random_max = {true, 1.5}; }, "accel_scale_random_max"},
         {[](SimEnvConfig &c) { c.accel_scale_random_max = {true, 4.5}; }, "accel_scale_random_max"},
+        {[](SimEnvConfig &c) { c.steer_limit_random_max_rad = {true, 0.55}; },
+         "steer_limit_random_max_rad must be null or above 0.55 and at most 1.2"},
+        {[](SimEnvConfig &c) { c.steer_limit_random_max_rad = {true, 1.3}; }, "steer_limit_random_max_rad"},
+        {[](SimEnvConfig &c) { c.lateral_limit_random_max_mps2 = {true, 4.0}; }, "lateral_limit_random_max_mps2"},
+        {[](SimEnvConfig &c) { c.swerve_jerk_mps3 = {true, 4.0}; }, "swerve_jerk_mps3"},
+        {[](SimEnvConfig &c) { c.grip_circle = true; }, "grip_circle needs brake_limit_random_max_mps2"},
+        {[](SimEnvConfig &c) { c.rear_axle_random_max_ratio = {true, 0.28}; }, "rear_axle_random_max_ratio"},
+        {[](SimEnvConfig &c) { c.understeer_random_max_s2pm2 = {true, 0.02}; }, "understeer_random_max_s2pm2"},
+        {[](SimEnvConfig &c) { c.steer_lag_random_max_s = {true, 0.0}; }, "steer_lag_random_max_s"},
+        {[](SimEnvConfig &c) { c.accel_lag_random_max_s = {true, 1.1}; }, "accel_lag_random_max_s"},
+        {[](SimEnvConfig &c) { c.steer_offset_random_max_rad = {true, -0.1}; }, "steer_offset_random_max_rad"},
         {[](SimEnvConfig &c) { c.wreck_clear_share = -0.1; }, "wreck_clear_share must be in [0, 1]"},
         {[](SimEnvConfig &c) { c.wreck_clear_share = 1.1; }, "wreck_clear_share must be in [0, 1]"},
         {[](SimEnvConfig &c) { c.init_step_min_horizon = 0; }, "stagger_first_episode"},
@@ -539,7 +579,7 @@ TEST_CASE(the_cosim_accel_scale_is_every_agents_c_acc_within_the_trained_range) 
 
     Buffers cosim_buffers(config);
     const SimCosimSettings nuplan{.partner_slots = 0, .eval_semantics = 1, .conditioning_accel_scale = 2.304 / 2.5,
-                                  .brake_limit_mps2 = 0.0};
+                                  .brake_limit_mps2 = 0.0, .steer_limit_rad = 0.0, .lateral_limit_mps2 = 0.0};
     SimVecEnv *cosim = create_cosim_vec_env(config, maps, 3, nuplan, cosim_buffers, &error);
     REQUIRE(cosim != nullptr);
     sim_vec_env_reset(cosim, nullptr);
@@ -550,7 +590,7 @@ TEST_CASE(the_cosim_accel_scale_is_every_agents_c_acc_within_the_trained_range) 
 
     Buffers refused_buffers(config);
     const SimCosimSettings outside{.partner_slots = 0, .eval_semantics = 1, .conditioning_accel_scale = 0.5,
-                                   .brake_limit_mps2 = 0.0};
+                                   .brake_limit_mps2 = 0.0, .steer_limit_rad = 0.0, .lateral_limit_mps2 = 0.0};
     CHECK(create_cosim_vec_env(config, maps, 3, outside, refused_buffers, &error) == nullptr);
     CHECK(contains(error, "conditioning_accel_scale must be within the trained C_acc range"));
     CHECK_EQ(sim_map_cache_live_count(), 0);
@@ -585,7 +625,7 @@ TEST_CASE(the_range_of_the_acceleration_limit_reaches_the_training_draw_and_the_
     config.reward_randomization = false;
     Buffers cosim_buffers(config);
     const SimCosimSettings carla{.partner_slots = 0, .eval_semantics = 1, .conditioning_accel_scale = 6.1 / 2.5,
-                                 .brake_limit_mps2 = 0.0};
+                                 .brake_limit_mps2 = 0.0, .steer_limit_rad = 0.0, .lateral_limit_mps2 = 0.0};
     SimVecEnv *cosim = create_cosim_vec_env(config, maps, 3, carla, cosim_buffers, &error);
     REQUIRE(cosim != nullptr);
     sim_vec_env_reset(cosim, nullptr);
@@ -679,7 +719,7 @@ TEST_CASE(the_brake_limit_is_drawn_per_agent_observed_and_set_by_a_cosim) {
 
     Buffers cosim_buffers(config);
     const SimCosimSettings carla{.partner_slots = 0, .eval_semantics = 1, .conditioning_accel_scale = 1.0,
-                                 .brake_limit_mps2 = 7.0};
+                                 .brake_limit_mps2 = 7.0, .steer_limit_rad = 0.0, .lateral_limit_mps2 = 0.0};
     SimVecEnv *cosim = create_cosim_vec_env(config, maps, 3, carla, cosim_buffers, &error);
     REQUIRE(cosim != nullptr);
     sim_vec_env_reset(cosim, nullptr);
@@ -701,6 +741,131 @@ TEST_CASE(the_brake_limit_is_drawn_per_agent_observed_and_set_by_a_cosim) {
     CHECK_EQ(sim_map_cache_live_count(), 0);
 }
 
+namespace {
+
+// Every option of the car (sim/README.md "The car's options") at the values of the runs of 2026-12-13, on top of the
+// drawn braking limit.
+SimEnvConfig with_car_options(SimEnvConfig config) {
+    config.brake_limit_random_max_mps2 = {true, 11.0};
+    config.steer_limit_random_max_rad = {true, 0.85};
+    config.lateral_limit_random_max_mps2 = {true, 8.0};
+    config.swerve_jerk_mps3 = {true, 15.0};
+    config.grip_circle = true;
+    config.rear_axle_random_max_ratio = {true, 0.34};
+    config.understeer_random_max_s2pm2 = {true, 0.002};
+    config.steer_lag_random_max_s = {true, 0.3};
+    config.accel_lag_random_max_s = {true, 0.3};
+    config.steer_offset_random_max_rad = {true, 0.07};
+    config.obs_measured_motion = true;
+    return config;
+}
+
+}  // namespace
+
+// The car's options (ours): the two told limits add a column each behind the braking limit's, the measured motion three
+// to the ego's block; what is hidden changes no layout.
+TEST_CASE(the_cars_options_add_the_columns_of_what_is_told_and_measured) {
+    SimEnvConfig config{};
+    SimObservationLayout reference{}, layout{};
+    sim_observation_layout(&config, &reference);
+    SimEnvConfig hidden = config;
+    hidden.rear_axle_random_max_ratio = {true, 0.34};
+    hidden.understeer_random_max_s2pm2 = {true, 0.002};
+    hidden.steer_lag_random_max_s = hidden.accel_lag_random_max_s = {true, 0.3};
+    hidden.steer_offset_random_max_rad = {true, 0.07};
+    hidden.swerve_jerk_mps3 = {true, 15.0};
+    CHECK(validation_error(hidden).empty());
+    sim_observation_layout(&hidden, &layout);
+    CHECK_EQ(layout.row_float_count, reference.row_float_count);
+    SimEnvConfig steer = config;
+    steer.steer_limit_random_max_rad = {true, 0.85};
+    sim_observation_layout(&steer, &layout);
+    CHECK_EQ(layout.reward_coefficient_count, 19);
+    CHECK_EQ(layout.row_float_count, reference.row_float_count + 1);
+    config = with_car_options(config);
+    CHECK(validation_error(config).empty());
+    sim_observation_layout(&config, &layout);
+    CHECK_EQ(layout.ego_feature_count, reference.ego_feature_count + 3);
+    CHECK_EQ(layout.reward_coefficient_count, 21);
+    CHECK_EQ(layout.context_feature_count, reference.context_feature_count + 3);
+    CHECK_EQ(layout.row_float_count, reference.row_float_count + 6);
+}
+
+// In training every agent draws its limits and sees them; an evaluation without a co-simulation uses the reference's
+// 0.55 rad and 4 m/s^2; a co-simulation names its car's, within the trained ranges and only for a run trained with the
+// key, and writes what its car really does.
+TEST_CASE(the_told_limits_and_the_measured_motion_reach_the_observation) {
+    SimEnvConfig config = with_car_options(small_config(24));
+    config.num_maps = 1;
+    const std::vector<std::string> maps = {reference_map("opendrive__Town01.bin")};
+    SimObservationLayout layout{};
+    sim_observation_layout(&config, &layout);
+    const auto column = [&layout](const Buffers &buffers, int agent, int feature) {
+        return buffers.observations[static_cast<size_t>(agent * layout.row_float_count + feature)];
+    };
+    const int steer = layout.ego_feature_count + 19, lateral = steer + 1, measured = layout.ego_feature_count - 3;
+    std::string error;
+
+    Buffers training_buffers(config);
+    SimVecEnv *training = create_vec_env(config, maps, 3, training_buffers, &error);
+    REQUIRE(training != nullptr);
+    sim_vec_env_reset(training, nullptr);
+    for (const int feature : {steer, lateral}) {
+        float lowest = 2.0f, highest = -2.0f;
+        for (int agent = 0; agent < config.num_agents; ++agent) {
+            lowest = std::min(lowest, column(training_buffers, agent, feature));
+            highest = std::max(highest, column(training_buffers, agent, feature));
+        }
+        CHECK(lowest >= -1.0f && highest <= 1.0f && highest - lowest > 0.5f);
+    }
+    sim_vec_env_destroy(training);
+
+    config.reward_randomization = false;
+    Buffers eval_buffers(config);
+    SimVecEnv *evaluation = create_vec_env(config, maps, 3, eval_buffers, &error);
+    REQUIRE(evaluation != nullptr);
+    sim_vec_env_reset(evaluation, nullptr);
+    for (int agent = 0; agent < config.num_agents; ++agent) {
+        CHECK(std::fabs(column(eval_buffers, agent, steer) - (2.0f * 0.05f / 0.35f - 1.0f)) < 1e-6f);
+        CHECK_EQ(column(eval_buffers, agent, lateral), -1.0f);
+    }
+    sim_vec_env_destroy(evaluation);
+
+    Buffers cosim_buffers(config);
+    const SimCosimSettings carla{.partner_slots = 0, .eval_semantics = 1, .conditioning_accel_scale = 1.0,
+                                 .brake_limit_mps2 = 7.0, .steer_limit_rad = 0.83, .lateral_limit_mps2 = 7.0};
+    SimVecEnv *cosim = create_cosim_vec_env(config, maps, 3, carla, cosim_buffers, &error);
+    REQUIRE(cosim != nullptr);
+    sim_vec_env_reset(cosim, nullptr);
+    CHECK(std::fabs(column(cosim_buffers, 0, steer) - (2.0f * 0.33f / 0.35f - 1.0f)) < 1e-6f);
+    CHECK_EQ(column(cosim_buffers, 0, lateral), 0.5f);
+    char message[SIM_ERROR_CAPACITY] = {};
+    const int ego = 0, outside_index = 1 << 20;
+    const float yaw_rate = 0.25f, accel = -2.5f;
+    CHECK_EQ(sim_cosim_set_agent_measured_motion(cosim, 1, &ego, &yaw_rate, &accel, message, sizeof message), 0);
+    sim_cosim_recompute_observations(cosim);
+    CHECK_EQ(column(cosim_buffers, 0, measured), 0.25f);
+    CHECK_EQ(column(cosim_buffers, 0, measured + 1), -0.5f);
+    CHECK_EQ(sim_cosim_set_agent_measured_motion(cosim, 1, &outside_index, &yaw_rate, &accel, message, sizeof message), -1);
+    CHECK(contains(message, "set_agent_measured_motion: agent index out of range"));
+    sim_vec_env_destroy(cosim);
+
+    Buffers refused_buffers(config);
+    SimCosimSettings outside = carla;
+    outside.steer_limit_rad = 0.86;
+    CHECK(create_cosim_vec_env(config, maps, 3, outside, refused_buffers, &error) == nullptr);
+    CHECK(contains(error, "steer_limit_rad must be within the trained range [0.5, 0.84999999999999998]"));
+    outside = carla;
+    outside.lateral_limit_mps2 = 3.9;
+    CHECK(create_cosim_vec_env(config, maps, 3, outside, refused_buffers, &error) == nullptr);
+    CHECK(contains(error, "lateral_limit_mps2 must be within the trained range [4, 8]"));
+    config.steer_limit_random_max_rad = {false, 0.0};
+    Buffers untrained_buffers(config);
+    CHECK(create_cosim_vec_env(config, maps, 3, carla, untrained_buffers, &error) == nullptr);
+    CHECK(contains(error, "steer_limit_rad needs a run trained with env.steer_limit_random_max_rad"));
+    CHECK_EQ(sim_map_cache_live_count(), 0);
+}
+
 // A co-simulation sends the light states of every step (c_set_traffic_light_states), so its schedule ends after
 // COSIM_TRAFFIC_LIGHT_SCHEDULE_STEPS = 1,024 steps and the rest takes no memory (constants.h); a training's covers the
 // episode. Past the schedule a co-simulation reads what it was sent, and holds it for the step that follows.
@@ -716,7 +881,7 @@ TEST_CASE(a_cosim_schedules_the_first_light_states_only_and_keeps_those_it_is_se
     config.stagger_first_episode = false;               // no episode ends, and so schedules anew, within the steps below
     const std::vector<std::string> maps = {reference_map("opendrive__Town01.bin")};
     const SimCosimSettings carla{.partner_slots = 4, .eval_semantics = 1, .conditioning_accel_scale = 1.0,
-                                 .brake_limit_mps2 = 0.0};
+                                 .brake_limit_mps2 = 0.0, .steer_limit_rad = 0.0, .lateral_limit_mps2 = 0.0};
     std::string error;
     Buffers training_buffers(config), alone_buffers(config), sent_buffers(config);
     SimVecEnv *training = create_vec_env(config, maps, 3, training_buffers, &error);

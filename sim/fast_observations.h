@@ -932,9 +932,7 @@ SIM_AVX512 static SIM_FORCE_INLINE int write_reward_target_obs_avx512(
             _mm512_mask_storeu_ps(obs + obs_idx + c, mask, out);
         }
         obs_idx += NUM_REWARD_COEFS;
-        if (env->brake_limit_random_max_mps2 > 0.0f) {
-            obs[obs_idx++] = brake_limit_obs(env, ego); /* drive.h write_reward_target_obs's column, the same call */
-        }
+        obs_idx = write_limit_obs(env, ego, obs, obs_idx); /* drive.h write_reward_target_obs's columns, the same call */
     }
     for (int goal_idx = 0; goal_idx < env->num_goals; goal_idx++) {
         if (goal_idx < ego->current_goal_idx || goal_idx >= ego->goal_count) {

@@ -192,7 +192,8 @@ std::expected<std::unique_ptr<AlpasimDriver>, std::string> AlpasimDriver::create
                                                                    .init_step = settings.init_step,
                                                                    .scenario_length = kAlpasimScenarioLength,
                                                                    .dt = kAlpasimControlDt,
-                                                                   .partner_split_length_m = settings.partner_split_length_m});
+                                                                   .partner_split_length_m = settings.partner_split_length_m,
+                                                                   .ego_length_m = driver->ego_length_});
     if (!setup) return std::unexpected(setup.error());
     driver->env_setup_ = std::move(*setup);
     const ObservationLayout layout = observation_layout(driver->env_setup_.env);
@@ -223,7 +224,7 @@ std::expected<std::unique_ptr<AlpasimDriver>, std::string> AlpasimDriver::create
     if (sim_cosim_set_agent_sizes(vec, 1, &ego_index, &ego_length, &ego_width, error, sizeof error) != 0) {
         return std::unexpected(error);
     }
-    driver->ego_wheelbase_ = 0.6 * driver->ego_length_;  // drive.h: wheelbase = 0.6 x length
+    driver->ego_wheelbase_ = kDriveWheelbasePerLength * driver->ego_length_;
     if (settings.goal_mode.time_spacing_s) {
         const std::vector<std::array<double, 5>> goals = alpasim_time_goals(
             driver->bin_, settings.init_step, *settings.goal_mode.time_spacing_s, kAlpasimControlDt, driver->route_);
@@ -378,6 +379,15 @@ std::expected<void, std::string> AlpasimDriver::sync(const AlpasimEgoState &ego,
                                    steering.empty() ? nullptr : steering.data(), error, sizeof error) != 0) {
         return std::unexpected(error);
     }
+    if (env_setup_.env.obs_measured_motion) {  // ours: what AlpaSim's car does beside the commands above
+        const int ego_index = 0;
+        const auto measured_yaw_rate = static_cast<float>(ego.measured_yaw_rate);
+        const auto measured_accel = static_cast<float>(ego.measured_accel_long);
+        if (sim_cosim_set_agent_measured_motion(vec, 1, &ego_index, &measured_yaw_rate, &measured_accel, error,
+                                                sizeof error) != 0) {
+            return std::unexpected(error);
+        }
+    }
     if (log_writes_) {
         uLong crc = crc_chain(crc32(0L, Z_NULL, 0), all);
         for (const std::vector<float> *array : {&x, &y, &z, &heading, &vx, &vy, &yaw_rate, &accel_long, &seconds_stopped}) {
@@ -509,7 +519,15 @@ std::expected<AlpasimCommand, std::string> AlpasimDriver::step(const AlpasimTick
         takeover_ = AlpasimTakeover{.poses = tick.poses.size(), .motion = *motion, .state = state};
     }
     AlpasimEgoState ego = converter_->ego(tick.ego, accel_long_state_);
-    if (tick.ego.velocity_xy_rig[0] <= 0.0) {
+    if (env_setup_.env.rear_axle_random_max_ratio.has_value) {
+        // ours: the run's own cars turn about their rear axle, with a velocity along their heading
+        const double cos_heading = std::cos(ego.heading), sin_heading = std::sin(ego.heading);
+        const double along = ego.vx * cos_heading + ego.vy * sin_heading;
+        ego.vx = along * cos_heading;
+        ego.vy = along * sin_heading;
+    }
+    const bool stands = tick.ego.velocity_xy_rig[0] <= 0.0;
+    if (stands) {
         // AlpaSim clamps forward speed at 0: a stopped ego neither brakes nor reverses, and its leftover velocity is
         // yaw-rate decay that would trip the env's stop reset each tick and zero the steering.
         ego.vx = 0.0;
@@ -523,6 +541,17 @@ std::expected<AlpasimCommand, std::string> AlpasimDriver::step(const AlpasimTick
     std::optional<double> dt;
     if (previous_time_now_us_) dt = static_cast<double>(tick.time_now_us - *previous_time_now_us_) / 1e6;
     previous_time_now_us_ = tick.time_now_us;
+    // ours (env.obs_measured_motion): AlpaSim's yaw rate and the change of its speed since the last tick, at the takeover
+    // the motion of the past poses; a car that stands has neither, as in training
+    if (!stands) {
+        ego.measured_yaw_rate = tick.ego.yaw_rate;
+        if (dt && *dt > 0.0) {
+            ego.measured_accel_long = (tick.ego.velocity_xy_rig[0] - previous_forward_speed_) / *dt;
+        } else if (takeover_) {
+            ego.measured_accel_long = takeover_->motion.accel_long;
+        }
+    }
+    previous_forward_speed_ = std::max(0.0, tick.ego.velocity_xy_rig[0]);
     std::vector<AlpasimActorState> actors = converter_->actors(tick.actors, dt);
     std::optional<AlpasimGoalPoints> goals_bin;
     if (alpasim_route) {

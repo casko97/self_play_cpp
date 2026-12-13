@@ -1,7 +1,9 @@
 #include "cosim/cosim_env.hpp"
 
 #include "config/reflect.hpp"
+#include "cosim/alpasim_bridge.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <string_view>
@@ -74,6 +76,33 @@ std::expected<void, std::string> apply_cosim_eval_overrides(TrainerConfig &confi
     return apply(config, "eval_standstill_jerk_deadband_mps3", cfg::format_scalar(standstill_jerk_deadband_mps3));
 }
 
+// A limit of the ego that a setting names (ours): empty when it is unset or one that the run's agents were trained with
+// and told, [low, the key's value], else what is wrong with it
+std::string named_limit_error(const std::optional<double> &limit, std::string_view variable, std::string_view key_name,
+                              const SimOptionalDouble &key, double low, std::string_view what, std::string_view unit,
+                              std::string_view untrained_agents) {
+    if (!limit) return {};
+    if (!key.has_value) {
+        return std::format("{}={} needs a run trained with env.{} (this run's agents {} and were not told)", variable,
+                           cfg::format_scalar(*limit), key_name, untrained_agents);
+    }
+    if (!(low <= *limit && *limit <= key.value)) {
+        return std::format("{}={} is outside the trained {} range [{:.1f}, {}] {} ({}={})", variable,
+                           cfg::format_scalar(*limit), what, low, cfg::format_scalar(key.value), unit, key_name,
+                           cfg::format_scalar(key.value));
+    }
+    return {};
+}
+
+// The steering limit that a co-simulation's car has and the run is told (ours): within what training drew; 0, the
+// reference's, for a run without env.steer_limit_random_max_rad
+double told_steer_limit_rad(const TrainerConfig &run, double car_limit_rad) {
+    if (!run.env.steer_limit_random_max_rad.has_value || !(car_limit_rad > 0.0)) return 0.0;
+    SimCosimConstants constants{};
+    sim_cosim_constants(&constants);
+    return std::clamp(car_limit_rad, constants.steer_limit_random_min_rad, run.env.steer_limit_random_max_rad.value);
+}
+
 }  // namespace
 
 std::expected<CosimEnvSetup, std::string> cosim_carla_env_setup(const TrainerConfig &run,
@@ -123,25 +152,22 @@ std::expected<CosimEnvSetup, std::string> cosim_carla_env_setup(const TrainerCon
         return std::unexpected(
             std::format("COSIM_OBS_SLOTS_PARTNERS_N must be >= 1, got '{}'", *settings.obs_slots_partners_n));
     }
-    // COSIM_BRAKE_LIMIT_MPS2 (ours): inside the run's trained braking range [5, env.brake_limit_random_max_mps2]
+    // The ego's limits (ours): inside the range that the run's agents drew theirs from and were told
     // (sim_vec_env_create_cosim refuses the rest too, with the simulator's message)
-    if (settings.brake_limit_mps2) {
-        const double brake = *settings.brake_limit_mps2;
-        if (!run.env.brake_limit_random_max_mps2.has_value) {
-            return std::unexpected(std::format(
-                "COSIM_BRAKE_LIMIT_MPS2={} needs a run trained with env.brake_limit_random_max_mps2 (this run's agents "
-                "all braked at the reference's 5 m/s^2 and were not told)",
-                cfg::format_scalar(brake)));
-        }
-        SimCosimConstants constants{};
-        sim_cosim_constants(&constants);
-        const double low = constants.accel_long_norm, high = run.env.brake_limit_random_max_mps2.value;
-        if (!(low <= brake && brake <= high)) {
-            return std::unexpected(std::format(
-                "COSIM_BRAKE_LIMIT_MPS2={} is outside the trained braking range [{:.1f}, {:.1f}] m/s^2 "
-                "(brake_limit_random_max_mps2={})",
-                cfg::format_scalar(brake), low, high, cfg::format_scalar(high)));
-        }
+    SimCosimConstants sim_constants{};
+    sim_cosim_constants(&sim_constants);
+    for (const std::string &refused : {
+             named_limit_error(settings.brake_limit_mps2, "COSIM_BRAKE_LIMIT_MPS2", "brake_limit_random_max_mps2",
+                               run.env.brake_limit_random_max_mps2, sim_constants.accel_long_norm, "braking", "m/s^2",
+                               "all braked at the reference's 5 m/s^2"),
+             named_limit_error(settings.steer_limit_rad, "COSIM_STEER_LIMIT_RAD", "steer_limit_random_max_rad",
+                               run.env.steer_limit_random_max_rad, sim_constants.steer_limit_random_min_rad, "steering",
+                               "rad", "all steered by the reference's 0.55 rad at most"),
+             named_limit_error(settings.lateral_limit_mps2, "COSIM_LATERAL_LIMIT_MPS2", "lateral_limit_random_max_mps2",
+                               run.env.lateral_limit_random_max_mps2, sim_constants.accel_lat_norm, "cornering", "m/s^2",
+                               "all cornered at the reference's 4 m/s^2 at most"),
+         }) {
+        if (!refused.empty()) return std::unexpected(refused);
     }
     // COSIM_ACCEL_LIMIT_MPS2 (ours): C_acc = the cap / 2.5 m/s^2 inside the run's trained C_acc range, the reference's
     // [0.666, 1.5] or up to env.accel_scale_random_max (sim_vec_env_create_cosim refuses the rest too, after a CARLA
@@ -217,7 +243,9 @@ std::expected<CosimEnvSetup, std::string> cosim_carla_env_setup(const TrainerCon
     setup.cosim = SimCosimSettings{.partner_slots = agent_slots - 1,
                                    .eval_semantics = 1,
                                    .conditioning_accel_scale = accel_scale,
-                                   .brake_limit_mps2 = settings.brake_limit_mps2.value_or(0.0)};
+                                   .brake_limit_mps2 = settings.brake_limit_mps2.value_or(0.0),
+                                   .steer_limit_rad = settings.steer_limit_rad.value_or(0.0),
+                                   .lateral_limit_mps2 = settings.lateral_limit_mps2.value_or(0.0)};
     setup.agent_slots = agent_slots;
     char error[SIM_ERROR_CAPACITY] = {};
     if (sim_validate_env_config(&setup.env, error, sizeof error) != 0) {
@@ -278,7 +306,9 @@ std::expected<CosimEnvSetup, std::string> cosim_nuplan_env_setup(const TrainerCo
     setup.cosim = SimCosimSettings{.partner_slots = settings.num_agents - 1,
                                    .eval_semantics = 1,
                                    .conditioning_accel_scale = kNuplanEgoAccelCapMps2 / constants.accel_long_max,
-                                   .brake_limit_mps2 = 0.0};
+                                   .brake_limit_mps2 = 0.0,
+                                   .steer_limit_rad = told_steer_limit_rad(run, kNuplanMaxSteeringRad),
+                                   .lateral_limit_mps2 = 0.0};
     setup.agent_slots = settings.num_agents;
     char error[SIM_ERROR_CAPACITY] = {};
     if (sim_validate_env_config(&setup.env, error, sizeof error) != 0) {
@@ -343,10 +373,15 @@ std::expected<CosimEnvSetup, std::string> cosim_alpasim_env_setup(const TrainerC
     }
     CosimEnvSetup setup;
     setup.env = config.env;
+    // the steering angle at which the jerk model's car of this length turns as tightly as AlpaSim's at its limit
+    const double car_limit_rad = std::atan(std::tan(kAlpasimSteeringLimitRad) / kAlpasimWheelbaseM
+                                           * kDriveWheelbasePerLength * settings.ego_length_m);
     setup.cosim = SimCosimSettings{.partner_slots = 0,
                                    .eval_semantics = 1,
                                    .conditioning_accel_scale = 1.0,
-                                   .brake_limit_mps2 = 0.0};
+                                   .brake_limit_mps2 = 0.0,
+                                   .steer_limit_rad = told_steer_limit_rad(run, car_limit_rad),
+                                   .lateral_limit_mps2 = 0.0};
     char error[SIM_ERROR_CAPACITY] = {};
     if (sim_validate_env_config(&setup.env, error, sizeof error) != 0) {
         return std::unexpected(std::format("shadow env settings: {}", error));

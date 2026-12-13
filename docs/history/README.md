@@ -24,7 +24,8 @@ new topic, a line for it in the table below.
 | `on_policy_study.md` | One optimizer step per rollout against PPO, point by point (section 1.5 in `docs/results.md` keeps the verdict) | 2026-11-26 to 12-01 |
 | `muon_study.md` | Muon against AdamW, point by point, with "Fewer than 500 B samples" and the evaluations (section 1.6 keeps the verdict) | 2026-11-26 to 12-03 |
 | `carl_reward.md` | The CaRL-style reward's four runs and the lane-centre rate under it (section 1.3 keeps the verdict) | 2026-11-28 to 12-01 |
+| `vehicle_dynamics.md` | The vehicle model compared with nuPlan's and AlpaSim's, what is randomized in it, PufferDrive's earlier attempts, the proposal (rear axle, understeer, lag, limits), and the five runs with it | 2026-12-13 |
 
-The first seven files were section 12 of `AGENTS.md` until 2026-12-09 and came here unchanged, in this order. The
-last four came out of its sections 9.2, 1.5, 1.6 and 1.3 the same day, also unchanged. The development log of the port
+The first seven files were section 12 of `AGENTS.md` until 2026-12-09 and came here unchanged, in this order.
+`approvals.md` to `carl_reward.md` came out of its sections 9.2, 1.5, 1.6 and 1.3 the same day, also unchanged. The development log of the port
 itself (2026-11-20 to 25) is `PLAN.md` in git history: `AGENTS.md` section 13.

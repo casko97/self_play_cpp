@@ -130,6 +130,38 @@ typedef struct SimEnvConfig {
        observation scales C_acc over [0.666, value] (the same columns, another model); a co-simulation may then name a
        C_acc up to the value (SimCosimSettings.conditioning_accel_scale). The jerk stays the reference's. */
     SimOptionalDouble accel_scale_random_max SIM_DEFAULT({false, 0.0});
+    /* Ours, not the reference's (user, 2026-12-13; sim/README.md "The car's options"): what a car can do and how it
+       answers, each off by default. Drawn per agent and episode with reward_randomization; the value without it (the
+       evaluations) stands behind each, and a co-simulation can name its car's limits (SimCosimSettings).
+       steer_limit_random_max_rad: the largest steering angle ~ U(0.5, value) in place of 0.55 rad, told in one column
+       after the braking limit's (evaluation 0.55); above 0.55, at most 1.2 */
+    SimOptionalDouble steer_limit_random_max_rad SIM_DEFAULT({false, 0.0});
+    /* the largest lateral acceleration ~ U(4, value) m/s^2 in place of 4, told in one column behind that (evaluation
+       4); above 4, at most 12 */
+    SimOptionalDouble lateral_limit_random_max_mps2 SIM_DEFAULT({false, 0.0});
+    /* four discrete actions more, a lateral jerk of this many m/s^3 to either side while the acceleration is held or
+       falls by 15 m/s^3: the policy has 16 logits; above 4, at most 40 */
+    SimOptionalDouble swerve_jerk_mps3 SIM_DEFAULT({false, 0.0});
+    /* true: braking, driving and cornering share the tyres' grip, a circle whose radius is the car's strongest braking
+       (needs brake_limit_random_max_mps2; evaluation 8 m/s^2 at least); a demand beyond it is cut back along its own
+       direction */
+    bool grip_circle SIM_DEFAULT(false);
+    /* the car turns about its rear axle, ~ U(0.25, value) of its length behind the box centre, in place of the centre;
+       hidden (evaluation 0.28); above 0.28, at most 0.5 */
+    SimOptionalDouble rear_axle_random_max_ratio SIM_DEFAULT({false, 0.0});
+    /* understeer k ~ U(0, value) s^2/m^2: the car turns 1 / (1 + k v^2) as tightly as it steers; hidden (evaluation 0);
+       above 0, at most 0.01 */
+    SimOptionalDouble understeer_random_max_s2pm2 SIM_DEFAULT({false, 0.0});
+    /* first-order lags of the steering and of the longitudinal acceleration, time constants ~ U(0, value) s; hidden
+       (evaluation 0); above 0, at most 1 */
+    SimOptionalDouble steer_lag_random_max_s SIM_DEFAULT({false, 0.0});
+    SimOptionalDouble accel_lag_random_max_s SIM_DEFAULT({false, 0.0});
+    /* once a minute on average the wheels stand off the commanded angle by U(-value, value) rad for 0.3 to 0.6 s, worth
+       at most 3 m/s^2; hidden (evaluation never); above 0, at most 0.3 */
+    SimOptionalDouble steer_offset_random_max_rad SIM_DEFAULT({false, 0.0});
+    /* true: three columns behind the ego's for what the car really does beside what it commands: yaw rate,
+       longitudinal and lateral acceleration. A co-simulation writes them (sim_cosim_set_agent_measured_motion) */
+    bool obs_measured_motion SIM_DEFAULT(false);
     double spawn_lateral_offset_max_frac SIM_DEFAULT(1.0); /* spawn lateral offset, fraction of half the lane width */
     double spawn_heading_max_deg SIM_DEFAULT(30.0);        /* spawn heading offset, deg */
     double pose_noise_xy_m SIM_DEFAULT(0.025);             /* per-step position noise std, m; 0 disables */

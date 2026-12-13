@@ -308,6 +308,12 @@ std::expected<void, std::string> NuplanPlanner::sync(const NuplanStepInput &inpu
             != 0) {
             return std::unexpected(std::string(error));
         }
+        if (env.obs_measured_motion) {  // ours: what nuPlan's car does, behind its lags, beside the commands above
+            const auto measured_accel = static_cast<float>(ego.rear_axle_accel_mps2);
+            if (sim_cosim_set_agent_measured_motion(vec, 1, &index, &yaw_rate, &measured_accel, error, sizeof error) != 0) {
+                return std::unexpected(std::string(error));
+            }
+        }
     }
 
     // stopped time follows the nuPlan track, not the shadow slot (slots shift whenever a track appears or ends)

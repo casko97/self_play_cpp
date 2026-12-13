@@ -541,6 +541,26 @@ TEST_CASE(the_c_acc_column_over_the_wider_range_equals_the_references) {
     CHECK_EQ(differing_steps_with_float16_transport(config, 14, 200), 0);
 }
 
+TEST_CASE(the_cars_options_equal_the_references) {
+    // ours (sim/README.md "The car's options"): the measured motion's three columns behind the ego's, which shift every
+    // block, the two limits' behind the braking limit's, and a car that answers in its own way, with draws at every
+    // step, in the fast c_step as in drive.h's, in both transports
+    SimEnvConfig config = base_config();
+    config.brake_limit_random_max_mps2 = {true, 11.0};
+    config.steer_limit_random_max_rad = {true, 0.85};
+    config.lateral_limit_random_max_mps2 = {true, 8.0};
+    config.swerve_jerk_mps3 = {true, 15.0};
+    config.grip_circle = true;
+    config.rear_axle_random_max_ratio = {true, 0.34};
+    config.understeer_random_max_s2pm2 = {true, 0.002};
+    config.steer_lag_random_max_s = {true, 0.3};
+    config.accel_lag_random_max_s = {true, 0.3};
+    config.steer_offset_random_max_rad = {true, 0.07};
+    config.obs_measured_motion = true;
+    check_identical(config, 17, 400, "the car's options");
+    CHECK_EQ(differing_steps_with_float16_transport(config, 18, 300), 0);
+}
+
 TEST_CASE(cleared_wrecks_equal_the_references) {
     // ours (sim/README.md "Wrecks that are cleared"): with env.wreck_clear_share c_step draws for every new wreck and
     // takes it off the road once an agent has waited for it, in the fast c_step as in drive.h's, in both transports;

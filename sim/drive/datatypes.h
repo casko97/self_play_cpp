@@ -104,6 +104,20 @@ struct Agent {
     // strongest braking, m/s^2 > 0, drawn with the coefficients (draw_brake_limit); read only while
     // env->brake_limit_random_max_mps2 > 0, every other agent brakes at -ACCEL_LONG_LIMIT[0]
     float brake_limit_mps2;
+    // the car's options (ours; sim/README.md "The car's options"), drawn after it (draw_car); each is read only while
+    // its env key is set
+    float steer_limit_rad;     // largest steering angle, told
+    float lateral_limit_mps2;  // largest lateral acceleration, told
+    float rear_axle_ratio;     // the rear axle's distance behind the box centre / the length, hidden as all below
+    float understeer_s2pm2;    // k: the car turns by tan(steering angle) / (wheelbase (1 + k v^2))
+    float steer_lag_s;         // time constant from the commanded steering angle to wheel_angle_rad
+    float accel_lag_s;         // time constant from accel_long to real_accel_long_mps2
+    float steer_offset_rad;    // the wheels stand this far off wheel_angle_rad for steer_offset_steps more steps
+    int steer_offset_steps;
+    float wheel_angle_rad;     // the steering angle behind the lag
+    // what the car really does at the end of the step; steering_angle, accel_long and accel_lat stay the commands
+    float real_yaw_rate_radps;
+    float real_accel_long_mps2;
 
     int phantom_braking_counter;     // >0 means currently phantom braking
     int partner_blindness_counter;   // steps left in the current blind interval, 0 = sees partners normally

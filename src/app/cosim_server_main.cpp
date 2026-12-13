@@ -95,6 +95,8 @@ int main(int argc, char **argv) {
             {"COSIM_SLIP_FORWARD_ONLY", "0"},    // ours; 0: the reference's travel heading at every speed
             {"COSIM_STOP_SIGN_LANE_LINES", "0"},  // ours; 0: the reference's lines as wide as the trigger volumes
             {"COSIM_BRAKE_LIMIT_MPS2", ""},      // ours; empty: the reference's 5 m/s^2
+            {"COSIM_STEER_LIMIT_RAD", ""},       // ours; empty: the reference's 0.55 rad
+            {"COSIM_LATERAL_LIMIT_MPS2", ""},    // ours; empty: the reference's 4 m/s^2
             {"COSIM_ACCEL_LIMIT_MPS2", ""},      // ours; empty: the reference's C_acc 1, 2.5 m/s^2
             {"COSIM_GOAL_RADIUS_M", "10"},       // ours; unset: the reference's (cosim_env.cpp kCleanEvalOverrides)
             {"COSIM_TWO_WHEELER_SIZE_PAD_M", "0"},  // ours; the reference pads a two-wheeler as a walker (0.8)

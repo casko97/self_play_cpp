@@ -21,7 +21,7 @@ NOT_INHERITED = {
     "PORT_LOCK_DIR", "BIND_FAILS", "COSIM_ZERO_PARTNER_STOPPED_TIME", "COSIM_OPEN_DOORS", "COSIM_PARKED_CARS",
     "COSIM_OBS_HTML_COMPACT", "COSIM_OBS_HTML_MAX_STEPS", "COSIM_OBS_HTML_MAX_PARTS", "COSIM_PEDAL_REVERSE",
     "COSIM_SLIP_FORWARD_ONLY", "COSIM_STOP_SIGN_LANE_LINES", "COSIM_BRAKE_LIMIT_MPS2", "COSIM_ACCEL_LIMIT_MPS2",
-    "COSIM_GOAL_RADIUS_M", "COSIM_TWO_WHEELER_SIZE_PAD_M",
+    "COSIM_GOAL_RADIUS_M", "COSIM_TWO_WHEELER_SIZE_PAD_M", "COSIM_STEER_LIMIT_RAD", "COSIM_LATERAL_LIMIT_MPS2",
     "COSIM_VRU_SIZE_PAD_M",
     "COSIM_PERCEIVED_SIZE_MARGIN_M", "COSIM_STANDSTILL_JERK_DEADBAND_MPS3",
 }
@@ -181,6 +181,8 @@ def carla_v2_job(tmp_path):
         "            f\"slip={os.environ.get('COSIM_SLIP_FORWARD_ONLY', '<unset>')}|\"\n"
         "            f\"stop_lines={os.environ.get('COSIM_STOP_SIGN_LANE_LINES', '<unset>')}|\"\n"
         "            f\"brake={os.environ.get('COSIM_BRAKE_LIMIT_MPS2', '<unset>')}|\"\n"
+        "            f\"steer={os.environ.get('COSIM_STEER_LIMIT_RAD', '<unset>')}|\"\n"
+        "            f\"lateral={os.environ.get('COSIM_LATERAL_LIMIT_MPS2', '<unset>')}|\"\n"
         "            f\"accel={os.environ.get('COSIM_ACCEL_LIMIT_MPS2', '<unset>')}|\"\n"
         "            f\"radius={os.environ.get('COSIM_GOAL_RADIUS_M', '<unset>')}|\"\n"
         "            f\"two_wheeler_pad={os.environ.get('COSIM_TWO_WHEELER_SIZE_PAD_M', '<unset>')}|\"\n"
@@ -228,6 +230,8 @@ def carla_v2_job(tmp_path):
         'echo "slip_forward_only ${COSIM_SLIP_FORWARD_ONLY-0}"\n'
         'echo "stop_sign_lane_lines ${COSIM_STOP_SIGN_LANE_LINES-0}"\n'
         'echo "brake_limit_mps2 ${COSIM_BRAKE_LIMIT_MPS2-}"\n'
+        'echo "steer_limit_rad ${COSIM_STEER_LIMIT_RAD-}"\n'
+        'echo "lateral_limit_mps2 ${COSIM_LATERAL_LIMIT_MPS2-}"\n'
         'echo "accel_limit_mps2 ${COSIM_ACCEL_LIMIT_MPS2-}"\n'
         'echo "goal_radius_m ${COSIM_GOAL_RADIUS_M-10}"\n'
         'echo "two_wheeler_size_pad_m ${COSIM_TWO_WHEELER_SIZE_PAD_M-0}"\n'
@@ -1022,6 +1026,35 @@ def test_a_braking_limit_reaches_the_server_and_names_the_results_folder(
     assert calls
     for call in calls:
         assert call_fields(call)["brake"] == reaches_server, call
+
+
+@pytest.mark.parametrize("benchmark, folder", [("town13_val", "carla_town13_val"), ("longest6", "carla_longest6_v2")])
+def test_the_steering_and_lateral_limits_reach_the_server_and_name_the_results_folder(carla_v2_job, benchmark, folder):
+    """COSIM_STEER_LIMIT_RAD and COSIM_LATERAL_LIMIT_MPS2 (ours, as the braking limit, for runs trained with
+    env.steer_limit_random_max_rad and env.lateral_limit_random_max_mps2) reach every evaluator as the caller set them,
+    run_info.txt has them, and the results folder says so in its name."""
+    settings = {"COSIM_BRAKE_LIMIT_MPS2": "7", "COSIM_STEER_LIMIT_RAD": "0.83", "COSIM_LATERAL_LIMIT_MPS2": "7"}
+    res = run_v2(carla_v2_job, BENCHMARK=benchmark, SEEDS="0", **settings)
+    assert res.returncode == 0, res.stdout + res.stderr
+    out_dirs = list((carla_v2_job["run_dir"] / "eval").glob(f"{folder}_*_8888"))
+    assert len(out_dirs) == 1
+    assert "_brake7_steer0.83_lateral7_" in out_dirs[0].name
+    run_info = (out_dirs[0] / "run_info.txt").read_text().splitlines()
+    assert "steer_limit_rad 0.83" in run_info and "lateral_limit_mps2 7" in run_info
+    calls = carla_v2_job["evaluator_calls"].read_text().splitlines()
+    assert calls
+    for call in calls:
+        assert call_fields(call)["steer"] == "0.83" and call_fields(call)["lateral"] == "7", call
+
+
+@pytest.mark.parametrize("name, unit", [("COSIM_STEER_LIMIT_RAD", "rad"), ("COSIM_LATERAL_LIMIT_MPS2", "m/s^2")])
+def test_a_steering_or_lateral_limit_that_is_not_a_positive_number_is_refused(carla_v2_job, name, unit):
+    """As a braking limit: before a results folder or a CARLA server exists."""
+    res = run_v2(carla_v2_job, BENCHMARK="town13_val", SEEDS="0", **{name: "0.0"})
+    assert res.returncode != 0
+    assert f'{name}="0.0" must be a positive number of {unit}' in res.stdout + res.stderr
+    assert list((carla_v2_job["run_dir"] / "eval").glob("carla_*")) == []
+    assert not carla_v2_job["server_starts"].exists()
 
 
 @pytest.mark.parametrize("value", ["abc", "0", "0.0", "-1", "7,5", "1e1"])

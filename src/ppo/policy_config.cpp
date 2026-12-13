@@ -32,7 +32,7 @@ PolicyShape trainer_policy_shape(const TrainerConfig &config, const ObservationL
         .backbone_layer_count = policy.backbone_num_layers,
         .actor_head_width = policy.actor_hidden_size,
         .critic_head_width = policy.critic_hidden_size,
-        .action_count = sim_discrete_action_count(),
+        .action_count = sim_discrete_action_count(&config.env),
     };
     PolicyDesign design{
         .trunk_activation = policy.backbone_activation == Activation::relu ? TrunkActivation::relu : TrunkActivation::gelu,
