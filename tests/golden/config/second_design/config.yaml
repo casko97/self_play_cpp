@@ -36,6 +36,7 @@ env:
   offroad_behavior: stop
   traffic_light_behavior: stop
   stop_sign_behavior: stop
+  wreck_clear_share: 0.0
   traffic_lights_enabled: true
   stop_signs_enabled: true
   disable_red_light_infractions: false

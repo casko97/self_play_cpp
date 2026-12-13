@@ -97,6 +97,7 @@ std::string field_constraint_error(const SimEnvConfig &c) {
         nonnegative_number("speed_limit_random_delta_mps", c.speed_limit_random_delta_mps),
         nonnegative_number("speed_limit_random_min_mps", c.speed_limit_random_min_mps),
         nonnegative_number("speed_limit_random_max_mps", c.speed_limit_random_max_mps),
+        probability("wreck_clear_share", c.wreck_clear_share),
         nonnegative_number("red_light_train_front_margin_m", c.red_light_train_front_margin_m),
         positive_number("traffic_light_green_min_s", c.traffic_light_green_min_s),
         positive_number("traffic_light_yellow_min_s", c.traffic_light_yellow_min_s),

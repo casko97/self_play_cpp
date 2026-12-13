@@ -171,6 +171,38 @@ float32 and float16), `tests/config/test_trainer_config.cpp` (default, override,
 `tests/env/test_env_config.cpp` (refused values: the env section's checks, which the trainer runs at its start),
 `tests/cosim/test_cosim_shadow.cpp` (`COSIM_ACCEL_LIMIT_MPS2` up to 7.5 m/s² for a run trained with 3.0).
 
+## Wrecks that are cleared
+
+An agent that collides, leaves the road or runs a red light or a stop sign is stopped (`*_behavior: stop`) and stands there to
+the episode's end, up to 6 minutes: a wreck. In the world that `k_0162_1000` was trained in, 9.7 % of the vehicles present are
+wrecks, and since a red light lasts at most 10 s they are nearly all that stands for long: of the vehicles that have stood for
+20 s 93 % are wrecks, and 4 % move within the next 10 s. So the policy learns that a standing vehicle never moves again and
+drives around it, or takes another way; on Town13 that ends a third of the route runs (`docs/history/town13_val.md`, "Blocked
+turns", with the measurement).
+`env.wreck_clear_share` (ours, 2026-12-13; 0, the default, is the reference) lets wrecks leave. User, to that finding: "Implement
+that and queue a training run as an ablation."
+- **The rule.** In its first step as a wreck an agent draws whether waiting clears it (probability `wreck_clear_share`) and
+  after how long, U(3, 20) s (`clear_waited_wrecks`, `drive/drive.h`; two draws from the sub-environment's generator per wreck,
+  none without the setting). The time runs only in steps in which another agent waits for it: an agent that is no wreck,
+  slower than 1 m/s, with the wreck's centre ahead of it and less than 10 m away (`WRECK_*`, `drive/constants.h`). Then the
+  wreck is removed, in the same step for everyone's observation, collisions and all. The other wrecks stay to the end, so going
+  around what does not move is still learned.
+- **Why waiting and not time.** If wrecks left by themselves, or once anyone had passed, those that have stood for long would
+  still be the ones that stay, and a long stand is what a policy sees of CARLA's blocking cars. So how long a wreck has stood
+  says nothing about whether it will leave, and how long the agent itself has waited, which it sees, does.
+- **Why 10 m.** The car of CARLA's BlockedIntersection leaves 10 s after the ego has come within 13 m, centre to centre. A
+  policy that learns to wait within a longer distance could stop too far away there.
+- **What does not change.** The observation, the network and the rewards; the wreck's own agent stays out of the episode
+  (mask 0, terminal), counts as inactive (`inactive_agent_threshold`) and does not come back. Only training's self-play has
+  it: the function returns at once in eval mode, in a co-simulation and in log replay, so a run's evaluations are the same
+  with and without it.
+
+Tests: `c_tests/test_drive_wrecks.c` (nothing drawn and nobody removed without the setting, in eval mode, in a co-simulation
+and in replay mode; the time's range and mean, the share, who counts as waiting, a wreck's way through `c_step` and the
+next reset), `tests/env/test_fast_observations.cpp` (the fast `c_step` against `drive.h`'s with the setting, both transports, and
+that wrecks do leave a crowded road), `tests/env/test_env_config.cpp`, `tests/sim/test_sim_api.cpp` and
+`tests/config/test_trainer_config.cpp` (refused values, the default, both files).
+
 ## CaRL reward mode
 
 `env.reward_mode: carl` (ours, 2026-11-27; the user's design after CaRL, arXiv 2504.17838, for the on-policy study of
@@ -675,8 +707,8 @@ top-level `CMakeLists.txt` also empties `CMAKE_C_IMPLICIT_LINK_DIRECTORIES`, so 
 
 - `tests/sim/`: the simulator's 16 C tests (`c_tests/`: the reference's `tests/drive/*.c`, copied on 2026-11-25
   without the five cases that needed a nuPlan scenario map; they compile `drive/drive.h` by itself, without the fast
-  paths, and read `maps/carla`) and ours, `test_drive_carl_reward.c` (the CaRL reward mode) and
-  `test_drive_human_pose.c` (`human_pose_reward`), `test_sim_api.cpp` (SimEnvConfig vs the YAML via reflection, enum
+  paths, and read `maps/carla`) and ours, `test_drive_carl_reward.c` (the CaRL reward mode),
+  `test_drive_human_pose.c` (`human_pose_reward`) and `test_drive_wrecks.c` (`wreck_clear_share`), `test_sim_api.cpp` (SimEnvConfig vs the YAML via reflection, enum
   naming, layout, action tables, validation, partition, map cache, map-load failures).
 - Bitwise parity with the Python reference: `tests/env/test_env_trace_parity*.cpp` (see `src/env/README.md`); they
   run the fast paths on every machine of this project.

@@ -142,6 +142,11 @@ typedef struct SimEnvConfig {
     SimInfractionBehavior offroad_behavior SIM_DEFAULT(SIM_INFRACTION_BEHAVIOR_STOP);       /* ignore or stop */
     SimInfractionBehavior traffic_light_behavior SIM_DEFAULT(SIM_INFRACTION_BEHAVIOR_STOP); /* ignore or stop */
     SimInfractionBehavior stop_sign_behavior SIM_DEFAULT(SIM_INFRACTION_BEHAVIOR_STOP);     /* ignore or stop */
+    /* Ours, not the reference's (user, 2026-12-13; sim/README.md "Wrecks that are cleared"). 0: the reference, an agent
+       that one of the four behaviours above stopped stands where it is to the episode's end. Above 0, at most 1: this
+       share of these wrecks is taken off the road once another agent has waited U(3, 20) s for it, within 10 m. In
+       training's self-play alone: the evaluations, the co-simulations and log replay are unchanged. */
+    double wreck_clear_share SIM_DEFAULT(0.0);
     bool traffic_lights_enabled SIM_DEFAULT(true); /* traffic lights observed and enforced */
     bool stop_signs_enabled SIM_DEFAULT(true);     /* stop signs observed and enforced */
     bool disable_red_light_infractions SIM_DEFAULT(false); /* skip red light violation detection */

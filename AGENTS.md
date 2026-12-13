@@ -303,11 +303,12 @@ into `docs/history/` (search the folder for the title).
 
 Running:
 
+- **`k_0163_1000`: wrecks leave once someone waits for them** (`env.wreck_clear_share=0.75` on `k_0162_1000`'s settings;
+  user, 2026-12-13). Job 15136 behind its check 15135, evaluations 15137 to 15139, comparison 15140. Why: a vehicle in the
+  route's way made the ego leave it in 22 of job 15125's 60 Town13 runs. `docs/history/town13_val.md`, "Blocked turns".
+
 Open, the newest first:
 
-- **A vehicle standing in the route's way makes the ego leave the route** (user, 2026-12-13): 22 of job 15125's 60 Town13
-  runs, 55 % of the route not driven. In training 93 % of the vehicles that have stood 20 s are wrecks, which never move.
-  Changes to the training are under discussion with the user. `docs/history/town13_val.md`, "Blocked turns".
 - **Town13's stop signs: `COSIM_STOP_SIGN_LANE_LINES`, on by default** (user, 2026-12-11: "Fix it."; 110f846). With it
   0.062 signs run per km (job 15068) against 0.120; 13 of the 22 at two signs that book every normal stop. Open: in 5 the
   ego rolls through at 0.4 to 0.7 m/s. `docs/history/town13_val.md`, "Stop signs".

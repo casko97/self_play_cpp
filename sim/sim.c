@@ -403,6 +403,9 @@ int sim_validate_env_config(const SimEnvConfig *config, char *error, size_t erro
         return sim_fail(error, error_capacity, "accel_scale_random_max must be null or above %g and at most %g",
                         (double) REWARD_BOUNDS[REWARD_COEF_ACC].max_val, SIM_ACCEL_SCALE_RANDOM_MAX_CEILING);
     }
+    if (!(c->wreck_clear_share >= 0.0 && c->wreck_clear_share <= 1.0)) {
+        return sim_fail(error, error_capacity, "wreck_clear_share must be in [0, 1]");
+    }
     float max_speed_mps = (float) derived.max_speed_mps;
     if (!(max_speed_mps > 0.0f) || !isfinite(max_speed_mps)) {
         return sim_fail(error, error_capacity, "max_speed_mps must be a positive finite float");
@@ -597,6 +600,7 @@ static int sim_fill_drive_config(Drive *env, const SimEnvConfig *c, const SimCos
         = c->brake_limit_random_max_mps2.has_value ? (float) c->brake_limit_random_max_mps2.value : 0.0f;
     env->brake_limit_eval_mps2 = cosim->brake_limit_mps2 > 0.0 ? (float) cosim->brake_limit_mps2 : -ACCEL_LONG_LIMIT[0];
     env->accel_scale_random_max = c->accel_scale_random_max.has_value ? (float) c->accel_scale_random_max.value : 0.0f;
+    env->wreck_clear_share = (float) c->wreck_clear_share;
     env->goal_reach_requires_speed = (int) c->goal_reach_requires_speed;
     env->parking_goals = (int) c->parking_goal_share.has_value;
     env->parking_goal_share = (float) c->parking_goal_share.value;

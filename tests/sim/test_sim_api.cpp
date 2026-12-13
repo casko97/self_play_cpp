@@ -295,6 +295,8 @@ TEST_CASE(validation_rejects_what_the_reference_rejects) {
         {[](SimEnvConfig &c) { c.brake_limit_random_max_mps2 = {true, 20.5}; }, "brake_limit_random_max_mps2"},
         {[](SimEnvConfig &c) { c.accel_scale_random_max = {true, 1.5}; }, "accel_scale_random_max"},
         {[](SimEnvConfig &c) { c.accel_scale_random_max = {true, 4.5}; }, "accel_scale_random_max"},
+        {[](SimEnvConfig &c) { c.wreck_clear_share = -0.1; }, "wreck_clear_share must be in [0, 1]"},
+        {[](SimEnvConfig &c) { c.wreck_clear_share = 1.1; }, "wreck_clear_share must be in [0, 1]"},
         {[](SimEnvConfig &c) { c.init_step_min_horizon = 0; }, "stagger_first_episode"},
         {[](SimEnvConfig &c) { c.init_step_min_horizon = c.scenario_length + 1; }, "stagger_first_episode"},
         {[](SimEnvConfig &c) { c.spawn_lateral_offset_max_frac = 1.5; }, "spawn_lateral_offset_max_frac"},

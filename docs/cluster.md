@@ -196,6 +196,15 @@ approval of exactly this:
   with the old and the new server into the model copy `town13_tryout/k_0161_1000`: jobs 15131 (did not compile: a test
   of its own), 15132 (a test's settings were wrong, the drives did not start) and 15133, which repeated those two parts.
   Used up by them;
+- (user, 2026-12-13, to the finding that nearly every vehicle that stands for long in training is a wreck, which never
+  moves: "Implement that and queue a training run as an ablation.") the full run `k_0163_1000`: `k_0162_1000`'s command (7
+  ranks in `dev` on `rtx-01` or `rtx-06`, seed 1000, the default 375 B rows, `env.brake_limit_random_max_mps2=11`,
+  `env.accel_scale_random_max=3.0`, nuPlan and self-play in the job) with `env.wreck_clear_share=0.75`, from the scratch tree
+  `experiments/scratch/trees/wreck_clear` (the clone's `d76d9f5` with `experiments/scratch/wreck_clear/wreck_clear.patch`,
+  checked by `wreck_clear.files.sha256`; the scripts beside them), behind its check job (build, whole suite, three epochs on
+  one GPU of `rtx-06`), and its evaluations, all reporting: AlpaSim, longest6 v2 and Town13 at brake 7 with the jobs'
+  defaults. Jobs 15135 (check), 15136 (run), 15137 to 15139 (evaluations), and 15140, a comparison with `k_0162_1000` on 64
+  CPUs in `low`;
 - requests to the wandb server that create or update this trainer's runs in the projects `self_play_cpp` and
   `self_play_cpp_scratch` of the team `bern_jaeger-ke-sai`. No model upload, no deletion, no other project.
 

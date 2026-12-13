@@ -199,6 +199,52 @@ Comparison compare_workers(const SimEnvConfig &config, uint64_t seed, int step_c
     return comparison;
 }
 
+// The most agents that were off the road as cleared wrecks (stopped by an infraction, then removed) after any step of a
+// crowded road on which every second agent stands and the others drive at random.
+int most_cleared_wrecks(SimEnvConfig config, uint64_t seed, int step_count) {
+    config.num_agents = config.min_agents_per_env = config.max_agents_per_env = 150;
+    config.termination_mode = false;
+    config.stagger_first_episode = false;
+    config.scenario_length = step_count + 1;
+    config.resample_frequency = 0;
+    Buffers buffers(config);
+    spc::DriveWorker *worker =
+        spc::drive_worker_create(config, spc::list_map_files(config), seed, std::nullopt, buffers.view());
+    spc::drive_worker_reset(*worker, seed);
+    SimReplayFieldCounts fields{};
+    sim_replay_field_counts(&fields);
+    SimReplayScenario scenario{};
+    sim_vec_env_replay_scenario(worker->vec_env, 0, &scenario);
+    const int agents = scenario.num_total_agents, traffic = std::max(scenario.num_traffic_elements, 1);
+    auto floats = [agents](int per_agent) { return std::vector<float>(static_cast<size_t>(agents * per_agent)); };
+    std::vector<float> agent_f32 = floats(fields.agent_f32), metrics = floats(fields.metrics_f32),
+                       goals = floats(config.num_goals * fields.goal_xy), rewards = floats(fields.reward_f32),
+                       coefs = floats(fields.reward_coefs);
+    std::vector<int32_t> agent_i32(static_cast<size_t>(agents * fields.agent_i32));
+    std::vector<int16_t> lights(static_cast<size_t>(traffic * fields.traffic_i16));
+    std::mt19937 generator(static_cast<uint32_t>(seed) + 17u);
+    std::uniform_real_distribution<float> uniform(-1.0f, 1.0f);
+    SimLogValues log;
+    int most = 0;
+    for (int step = 1; step <= step_count; ++step) {
+        for (size_t row = 0; row < static_cast<size_t>(config.num_agents); ++row) {
+            buffers.actions[row * 2] = row % 2 == 0 ? 0.0f : uniform(generator) * 0.5f + 0.5f;
+            buffers.actions[row * 2 + 1] = row % 2 == 0 ? 0.0f : uniform(generator);
+        }
+        spc::drive_worker_step(*worker, &log);
+        sim_vec_env_replay_frame(worker->vec_env, 0, agents, traffic, config.num_goals, agent_f32.data(), agent_i32.data(),
+                                 metrics.data(), lights.data(), goals.data(), rewards.data(), coefs.data());
+        int cleared = 0;
+        for (int agent = 0; agent < agents; ++agent) {
+            const int32_t *row = agent_i32.data() + agent * fields.agent_i32;
+            cleared += row[4] != 0 && row[5] != 0;  // stopped and removed
+        }
+        most = std::max(most, cleared);
+    }
+    spc::drive_worker_destroy(worker);
+    return most;
+}
+
 void check_identical(const SimEnvConfig &config, uint64_t seed, int step_count, const char *what,
                      int red_light_rule = SIM_RED_LIGHT_RULE_LINES) {
     Comparison comparison = compare_workers(config, seed, step_count, red_light_rule);
@@ -493,6 +539,22 @@ TEST_CASE(the_c_acc_column_over_the_wider_range_equals_the_references) {
     config.accel_scale_random_max = {true, 3.0};
     check_identical(config, 13, 300, "range of the acceleration limit");
     CHECK_EQ(differing_steps_with_float16_transport(config, 14, 200), 0);
+}
+
+TEST_CASE(cleared_wrecks_equal_the_references) {
+    // ours (sim/README.md "Wrecks that are cleared"): with env.wreck_clear_share c_step draws for every new wreck and
+    // takes it off the road once an agent has waited for it, in the fast c_step as in drive.h's, in both transports;
+    // without it no wreck ever leaves
+    SimEnvConfig config = base_config();
+    config.wreck_clear_share = 0.75;
+    config.termination_mode = false;  // the wrecks gather until the episode's end
+    check_identical(config, 15, 400, "wrecks that are cleared");
+    CHECK_EQ(differing_steps_with_float16_transport(config, 16, 300), 0);
+    const int cleared = most_cleared_wrecks(config, 15, 200);
+    std::println("{} of 150 agents were cleared as wrecks", cleared);
+    CHECK(cleared > 0);
+    config.wreck_clear_share = 0.0;
+    CHECK_EQ(most_cleared_wrecks(config, 15, 200), 0);
 }
 
 TEST_CASE(the_human_pose_columns_equal_the_references) {

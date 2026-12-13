@@ -21,6 +21,7 @@ collision_behavior str stop
 offroad_behavior str stop
 traffic_light_behavior str stop
 stop_sign_behavior str stop
+wreck_clear_share float 0x0.0p+0
 traffic_lights_enabled bool true
 stop_signs_enabled bool true
 disable_red_light_infractions bool false

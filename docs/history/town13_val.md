@@ -2302,7 +2302,7 @@ User: "Out of the remaining route completion problems it seems the main one is w
 after seeing that the correct route is blocked by a vehicle(s) standing there waiting for him. The policy doesn't seem to
 have learned that vehicles standing on the road might move out of the way when it approaches. I am thinking of ways to
 solve this problem. First give me some suggestions how you think we could change the training to get the correct model
-behavior?" Scripts and data: `experiments/scratch/blocked_turns/` on `jaeger-home`; nothing is changed or decided.
+behavior?" Scripts and data: `experiments/scratch/blocked_turns/` on `jaeger-home`.
 
 - **What it costs** (`encounters.py`, `cost.py` on the world logs). Of the 60 runs of job 15125 (the defaults) 22 leave the
   route with a vehicle standing on it 4 to 45 m ahead; they hold 55 % of the route that is not driven (RC 16.0 % on
@@ -2345,3 +2345,17 @@ behavior?" Scripts and data: `experiments/scratch/blocked_turns/` on `jaeger-hom
 - **Nothing in training speaks for the route:** goals are one to three points on a random lane walk from a random place
   (`goal_source: map`), shown with each lane's distance to them, and any way to them pays the same. The price of a detour is
   its time: at gamma 0.999 per 0.3 s, 10 s cost 3 % of what is to come and 60 s cost 18 %.
+- **Suggested** (2026-12-13), in this order: wrecks that leave once someone waits near them; scripted standing cars behind
+  junctions that leave by the same rule; a price on leaving a given route, conditioned so that nuPlan and AlpaSim can switch it
+  off; goals that count only in their own lane. User, quoting the measurement above: "Implement that and queue a training
+  run as an ablation." Read as the first.
+- **`env.wreck_clear_share`** (`sim/README.md`, "Wrecks that are cleared"): 0.75 of the wrecks leave after another agent has
+  waited U(3, 20) s for them, slower than 1 m/s and with the wreck ahead within 10 m. Two things differ from the suggestion as
+  it was given: the time runs only while someone waits, not from the first approach on (else the wrecks that have stood for
+  long would still be the ones that stay), and the distance is 10 m, not 15 (CARLA's car leaves only once the ego is within
+  13 m). The full run is `k_0163_1000`, `k_0162_1000`'s command with it at 0.75 (`docs/cluster.md` section 9.2): check job 15135,
+  run 15136, longest6 v2 15137, Town13 15138, AlpaSim 15139; job 15140 then compares its blocked turns with job 15125's and
+  writes `experiments/scratch/wreck_clear/summary_k_0163_1000.md` on the cluster. What to read: the share of BlockedIntersection's
+  cars that are passed, 78 % with `k_0162_1000` over its 16 jobs (60 of 77 in job 15125), which moves less from job to job than
+  route completion; and whether the policy now waits where it should go around (Town13's accidents and construction sites,
+  longest6's and nuPlan's progress).

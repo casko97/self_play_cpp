@@ -171,6 +171,10 @@ TEST_CASE(schema_rules_of_the_env_section) {
          "env.accel_scale_random_max: must be null or above 1.5 and at most 4"},
         {[](SimEnvConfig &c) { c.accel_scale_random_max = SimOptionalDouble{true, std::nan("")}; },
          "env.accel_scale_random_max: must be null or above 1.5 and at most 4"},
+        // ours (sim/README.md "Wrecks that are cleared"): a share of the wrecks
+        {[](SimEnvConfig &c) { c.wreck_clear_share = -0.1; }, "env.wreck_clear_share: must be in [0, 1]"},
+        {[](SimEnvConfig &c) { c.wreck_clear_share = 1.1; }, "env.wreck_clear_share: must be in [0, 1]"},
+        {[](SimEnvConfig &c) { c.wreck_clear_share = std::nan(""); }, "env.wreck_clear_share: must be in [0, 1]"},
     };
     for (const Case &test_case : cases) {
         SimEnvConfig config{};

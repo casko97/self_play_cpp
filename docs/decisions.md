@@ -163,6 +163,13 @@ that number:
   longitudinal jerk, below training's 3.0 and 5.0 already, so those stay (`eval/cosim/README.md`, "The comfort
   thresholds against nuPlan's comfort limits"). The training ablation of the higher limit is based on `k_0161_1000`
   (user: "base should be 161").
+- **Training's wrecks may leave, as an option, and one run tries it** (2026-12-13, to the finding that the vehicles that
+  stand for long in training are wrecks, which never move, and that the policy drives around them: "Implement that and
+  queue a training run as an ablation."). `env.wreck_clear_share` (0 by default; `sim/README.md`, "Wrecks that are
+  cleared"), 0.75 in `k_0163_1000`, which is `k_0162_1000` otherwise. "That" is read as the first of the four
+  suggestions the user had been given; the numbers (three in four, 3 to 20 s, within 10 m) are the agent's. The other
+  three stay open: scripted standing cars behind junctions, a price on leaving the route, goals that count only in
+  their own lane.
 - **The longest6 v2 job asks for what it uses** (2026-12-09, after the Town13 try-outs had shown 0 MiB on the GPUs
   and the user had seen a pending longest6 v2 job wait for 8 of them: "I see that longest6 v2 eval still requests 8
   GPUs why is that?"; to the measurement without a GPU: "ok so update the longest6 eval script for future runs so

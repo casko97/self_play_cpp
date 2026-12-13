@@ -12,7 +12,8 @@
  * memory or repeat per-step work across every active agent.
  *
  * What changes, and why the results stay the same:
- *   - c_step is the reference's, statement by statement, with two additions before compute_metrics: the seconds_stopped
+ *   - c_step is drive.h's, statement by statement (the reference's and ours: clear_waited_wrecks before anything
+ *     moves), with two additions before compute_metrics: the seconds_stopped
  *     update is fused into collision_check's snapshot pass so each 800-byte Agent struct is read once instead of twice,
  *     and sim_take_traffic_snapshot gathers active red traffic lights (at env->timestep) and precomputes StopLineFrame
  *     for valid stop signs once per step. Nothing between the snapshots and the end of the metrics loop changes those
@@ -1849,6 +1850,7 @@ void c_step(Drive *env) {
 
     env->timestep++;
 
+    clear_waited_wrecks(env);
     for (int i = 0; i < env->expert_static_agent_count; i++) {
         move_expert(env, env->expert_static_agent_indices[i]);
     }

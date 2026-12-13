@@ -342,6 +342,22 @@ TEST_CASE(the_range_of_the_acceleration_limit_is_the_references_by_default_and_w
     CHECK(!config.env.accel_scale_random_max.has_value);
 }
 
+// Wrecks that are cleared (env.wreck_clear_share, ours, 2026-12-13; sim/README.md "Wrecks that are cleared"): 0 by
+// default, the reference, whose wrecks stay; a share is written into both of a run's files. The env section's check
+// keeps it within [0, 1] (tests/env/test_env_config.cpp).
+TEST_CASE(wrecks_stay_by_default_and_the_share_that_leaves_is_written_into_both_files) {
+    TrainerConfig config;
+    CHECK_EQ(config.env.wreck_clear_share, 0.0);
+    CHECK(config_to_yaml(config, true).find("  wreck_clear_share: 0.0\n") != std::string::npos);
+    REQUIRE(config_apply_override(config, "env.wreck_clear_share=0.75").has_value());
+    CHECK_EQ(config.env.wreck_clear_share, 0.75);
+    ConfigResult valid = config_validate(config);
+    if (!valid) test::note(valid.error());
+    CHECK(valid.has_value());
+    CHECK(config_to_yaml(config, true).find("  wreck_clear_share: 0.75\n") != std::string::npos);
+    CHECK(config_to_yaml(config, false).find("  wreck_clear_share: 0.75\n") != std::string::npos);
+}
+
 // Log-replay training (extensions.log_replay, user 2026-12-04) is on by default since 2026-12-07 and has ten settings
 // of its own, with run k_0129_1000's values as defaults: 75 B replay steps beside 300 B self-play steps, the store of
 // the nuPlan train split and NuRec's train scenes at 90 and 10 %, only starts on the road, the goal

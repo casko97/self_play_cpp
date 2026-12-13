@@ -99,6 +99,14 @@ to 0.86 throttle from 2.6 to 17 m/s. Its full run is `k_0162_1000` (3.0 on `k_01
 `k_0161_1000` (`docs/results.md`), but told 6.1 m/s² on CARLA it accelerates less than told 2.5, as `k_0161_1000` does
 told 3.75 (`eval/cosim/README.md`, "A higher cap makes the car slower"). The default stays null.
 
+`env.wreck_clear_share=<share>` (ours; user, 2026-12-13; default 0, the reference; `sim/README.md`, "Wrecks that are cleared")
+takes this share of self-play's wrecks off the road once another agent has waited for them: U(3, 20) s in all, slower than 1
+m/s, the wreck ahead within 10 m. A wreck is an agent that an infraction stopped; without the option it stands to the episode's
+end, so in training nearly every vehicle that has stood for long never moves again (93 % at 20 s). It changes the world
+alone: the same model, observation and rewards, and no evaluation. Why: on Town13 the ego leaves its route where a vehicle
+stands in its turn, which holds 55 % of the route that is not driven (`docs/history/town13_val.md`, "Blocked turns"). Its full
+run is `k_0163_1000` (0.75 on `k_0162_1000`'s settings).
+
 `env.human_pose_reward=<per second>` (ours; user, 2026-12-09; default 0, off; `sim/README.md`, "The human's pose in log
 replay") pays a log-replay ego for being where the human of its log is at the same step: the rate at the logged pose,
 falling linearly to 0 at `env.human_pose_reward_radius_m` across the human's heading and

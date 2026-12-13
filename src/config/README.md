@@ -72,6 +72,10 @@ acceleration cap of 2.5 m/s², instead of 1.5, and of the range its observation 
 range of the acceleration limit"); a value must be above 1.5 and at most 4, checked in the same two places
 (`tests/env/test_env_config.cpp`). A file without it reads as null.
 
+`env.wreck_clear_share` (0, the reference; 2026-12-13) is the share of the wrecks, agents that an infraction stopped, that
+are taken off the road once another agent has waited for them (`sim/README.md`, "Wrecks that are cleared"); a value must be
+in [0, 1], checked in the same two places. Training's self-play alone reads it. A file without it reads as 0.
+
 `env.human_pose_reward` above 0 (2026-12-09; the reward of a replay ego at the human's logged pose, `sim/README.md`, "The
 human's pose in log replay") needs `extensions.log_replay=true`: without replay workers it would pay nobody
 (`config_validate`). Its `env.human_pose_critic_inputs` `flag` and `pose` need `extensions.shared_network=true`, as the

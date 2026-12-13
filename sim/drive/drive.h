@@ -264,6 +264,10 @@ struct Drive {
     // limit is U(-ACCEL_LONG_LIMIT[0], this) per episode, without it brake_limit_eval_mps2; observed (brake_limit_obs)
     float brake_limit_random_max_mps2;
     float brake_limit_eval_mps2; // every agent's limit without reward_randomization (evaluation, co-sim), m/s^2 > 0
+    // Ours (env.wreck_clear_share; sim/README.md "Wrecks that are cleared"). 0: the reference, an agent that an
+    // infraction stopped stands there to the episode's end. Above 0, in training's self-play: the share of these wrecks
+    // that leave once another agent has waited for them (clear_waited_wrecks)
+    float wreck_clear_share;
     // Ours (env.accel_scale_random_max; sim/README.md "The range of the acceleration limit"). 0: the reference, C_acc is
     // drawn and observed within REWARD_BOUNDS. Above 1.5: the top of C_acc's draw and of its observation's range
     // (sample_accel_scale, reward_coef_bounds)
@@ -565,6 +569,7 @@ static void reset_agent_state(Agent *agent) {
     agent->partner_blindness_counter = 0;
     agent->is_blind_partner = 0;
     agent->is_phantom_braker = 0;
+    agent->wreck_wait_steps = WRECK_WAIT_NOT_DRAWN;
 }
 
 static void invalidate_agent(Agent *agent) {
@@ -5478,6 +5483,53 @@ static void apply_pose_noise(Drive *env, Agent *agent) {
 #include "idm.h"
 #include "pdm.h"
 
+// Whether an agent waits for this wreck: it stands or creeps, with the wreck's centre ahead of it within the radius.
+static bool wreck_is_waited_for(const Drive *env, const Agent *wreck) {
+    for (int i = 0; i < env->active_agent_count; i++) {
+        const Agent *agent = &env->agents[env->active_agent_indices[i]];
+        if (agent->stopped || agent->removed || agent->sim_valid != 1 || agent->sim_speed >= WRECK_WAIT_MAX_SPEED_MPS) {
+            continue;
+        }
+        float dx = wreck->sim_x - agent->sim_x;
+        float dy = wreck->sim_y - agent->sim_y;
+        if (dx * dx + dy * dy < WRECK_WAIT_RADIUS_M * WRECK_WAIT_RADIUS_M
+            && fabsf(wreck->sim_z - agent->sim_z) < Z_BUFFER
+            && dx * agent->cos_heading + dy * agent->sin_heading > 0.0f) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Ours (env.wreck_clear_share), called by c_step before anything moves. A wreck, an agent that an infraction stopped,
+// draws in its first step whether waiting clears it and after how long. That time runs only in steps in which an agent
+// waits for it, so how long a wreck has stood says nothing about whether it will leave. A cleared wreck is removed:
+// move_dynamics takes it off the map in the same step. Without the setting nothing is drawn and nothing changes.
+static void clear_waited_wrecks(Drive *env) {
+    if (!(env->wreck_clear_share > 0.0f) || env->simulation_mode != SIMULATION_MODE_GIGAFLOW || env->eval_mode
+        || env->cosim_eval_semantics) {
+        return;
+    }
+    for (int i = 0; i < env->active_agent_count; i++) {
+        Agent *wreck = &env->agents[env->active_agent_indices[i]];
+        if (!wreck->stopped || wreck->removed) {
+            continue;
+        }
+        if (wreck->wreck_wait_steps == WRECK_WAIT_NOT_DRAWN) {
+            bool cleared = rng_uniform_f32(&env->rng_state) < env->wreck_clear_share;
+            float wait_s = sample_uniform(&env->rng_state, WRECK_CLEAR_WAIT_MIN_S, WRECK_CLEAR_WAIT_MAX_S);
+            wreck->wreck_wait_steps = cleared ? (short) duration_to_steps(wait_s, env->dt) : WRECK_STAYS;
+        }
+        if (wreck->wreck_wait_steps == WRECK_STAYS || !wreck_is_waited_for(env, wreck)) {
+            continue;
+        }
+        wreck->wreck_wait_steps--;
+        if (wreck->wreck_wait_steps == 0) {
+            wreck->removed = 1;
+        }
+    }
+}
+
 static void update_rollout_masks(Drive *env) {
     for (int i = 0; i < env->active_agent_count; i++) {
         Agent *a = &env->agents[env->active_agent_indices[i]];
@@ -5607,6 +5659,7 @@ void c_step(Drive *env) {
 
     env->timestep++;
 
+    clear_waited_wrecks(env);
     for (int i = 0; i < env->expert_static_agent_count; i++) {
         move_expert(env, env->expert_static_agent_indices[i]);
     }

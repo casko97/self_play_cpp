@@ -79,6 +79,17 @@
 #define INFRACTION_BEHAVIOR_IGNORE 0
 #define INFRACTION_BEHAVIOR_STOP 1
 
+// Wrecks that are cleared once someone waits for them (ours, env.wreck_clear_share; sim/README.md "Wrecks that are
+// cleared"). An agent waits for a wreck whose centre lies ahead of its own within the radius while it stands or creeps.
+// The car that CARLA's BlockedIntersection puts into the ego's way leaves 10 s after the ego has come within 13 m, so
+// the radius is below that: a policy that stops where it learned to wait is close enough there
+#define WRECK_WAIT_RADIUS_M 10.0f
+#define WRECK_WAIT_MAX_SPEED_MPS 1.0f
+#define WRECK_CLEAR_WAIT_MIN_S 3.0f // the waiting after which a wreck is cleared ~ U(min, max)
+#define WRECK_CLEAR_WAIT_MAX_S 20.0f
+#define WRECK_WAIT_NOT_DRAWN 0 // Agent.wreck_wait_steps: no wreck, or its first step as one
+#define WRECK_STAYS -1         // a wreck that no waiting clears
+
 // Goal set refresh policy
 #define GOAL_REGEN_FINITE 0  // regenerate the full goal set once all are reached
 #define GOAL_REGEN_ROLLING 1 // slide window: drop reached goal, append one at the frontier

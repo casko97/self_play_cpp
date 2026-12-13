@@ -109,6 +109,7 @@ struct Agent {
     int partner_blindness_counter;   // steps left in the current blind interval, 0 = sees partners normally
     unsigned char is_blind_partner;  // episode-level flag: agent may restrict partner visibility
     unsigned char is_phantom_braker; // episode-level flag: agent may phantom-brake
+    short wreck_wait_steps;          // steps of waiting left until this wreck is cleared, or WRECK_* (clear_waited_wrecks)
 
     float lane_width_m; // width of the current lane at the agent (set_lane_association); 0 without a lane
     // CaRL reward mode: the ride to the current goal, from the last goal reached or the episode's start
