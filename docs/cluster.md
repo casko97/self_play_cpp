@@ -203,8 +203,9 @@ approval of exactly this:
   `experiments/scratch/trees/wreck_clear` (the clone's `d76d9f5` with `experiments/scratch/wreck_clear/wreck_clear.patch`,
   checked by `wreck_clear.files.sha256`; the scripts beside them), behind its check job (build, whole suite, three epochs on
   one GPU of `rtx-06`), and its evaluations, all reporting: AlpaSim, longest6 v2 and Town13 at brake 7 with the jobs'
-  defaults. Jobs 15135 (check), 15136 (run), 15137 to 15139 (evaluations), and 15140, a comparison with `k_0162_1000` on 64
-  CPUs in `low`;
+  defaults. Jobs 15135 (check: the suite passed, the trainer refused the run's wandb tag of 66 characters, 64 are allowed;
+  15136 to 15140 behind it were cancelled), 15151 (the rest of the check, passed), 15152 (run), 15153 to 15155 (evaluations),
+  and 15156, a comparison with `k_0162_1000` on 64 CPUs in `low`. `submit.sh` lets the trainer check the settings first now;
 - requests to the wandb server that create or update this trainer's runs in the projects `self_play_cpp` and
   `self_play_cpp_scratch` of the team `bern_jaeger-ke-sai`. No model upload, no deletion, no other project.
 

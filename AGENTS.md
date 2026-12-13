@@ -304,7 +304,7 @@ into `docs/history/` (search the folder for the title).
 Running:
 
 - **`k_0163_1000`: wrecks leave once someone waits for them** (`env.wreck_clear_share=0.75` on `k_0162_1000`'s settings;
-  user, 2026-12-13). Job 15136 behind its check 15135, evaluations 15137 to 15139, comparison 15140. Why: a vehicle in the
+  user, 2026-12-13). Job 15152, waiting for rtx-06 or rtx-01; evaluations 15153 to 15155, comparison 15156. Why: a vehicle in the
   route's way made the ego leave it in 22 of job 15125's 60 Town13 runs. `docs/history/town13_val.md`, "Blocked turns".
 
 Open, the newest first:

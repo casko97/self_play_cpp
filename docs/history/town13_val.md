@@ -2353,9 +2353,15 @@ behavior?" Scripts and data: `experiments/scratch/blocked_turns/` on `jaeger-hom
   waited U(3, 20) s for them, slower than 1 m/s and with the wreck ahead within 10 m. Two things differ from the suggestion as
   it was given: the time runs only while someone waits, not from the first approach on (else the wrecks that have stood for
   long would still be the ones that stay), and the distance is 10 m, not 15 (CARLA's car leaves only once the ego is within
-  13 m). The full run is `k_0163_1000`, `k_0162_1000`'s command with it at 0.75 (`docs/cluster.md` section 9.2): check job 15135,
-  run 15136, longest6 v2 15137, Town13 15138, AlpaSim 15139; job 15140 then compares its blocked turns with job 15125's and
+  13 m). The full run is `k_0163_1000`, `k_0162_1000`'s command with it at 0.75 (`docs/cluster.md` section 9.2): checks 15135
+  and 15151, run 15152, longest6 v2 15153, Town13 15154, AlpaSim 15155; job 15156 then compares its blocked turns with job 15125's and
   writes `experiments/scratch/wreck_clear/summary_k_0163_1000.md` on the cluster. What to read: the share of BlockedIntersection's
   cars that are passed, 78 % with `k_0162_1000` over its 16 jobs (60 of 77 in job 15125), which moves less from job to job than
   route completion; and whether the policy now waits where it should go around (Town13's accidents and construction sites,
   longest6's and nuPlan's progress).
+- **The training world with the rule, before the run** (job 15151: `k_0162_1000`'s policy, 19,200 agents, one episode). 996 wrecks
+  left, and 6.7 % of the vehicles present are wrecks (9.7 % without the rule). Of the wrecks an agent itself waits for, 12 %
+  have left after 3 s of its waiting, 34 % after 10 s and 50 % after 20 s (Kaplan-Meier): less than the share of 0.75, as
+  the ones that stay are met again and again. This policy does not wait in 88 % of its meetings with wrecks, so a vehicle that has stood for
+  20 s still moves within 10 s in only 7 % of the cases (4 %): how much the rule teaches depends on the new policy finding out
+  that waiting pays.
