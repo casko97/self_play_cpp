@@ -127,19 +127,21 @@
 #                              server's, the reference's 1.5, a forward action below 0.375. Training has none. A value
 #                              that is not the benchmark's default names the results folder: _deadband<value>.
 #                              run_info.txt: standstill_jerk_deadband_mps3
-#   COSIM_BRAKE_LIMIT_MPS2 (unset)
+#   COSIM_BRAKE_LIMIT_MPS2 (7 for a run trained with env.brake_limit_random_max_mps2 of 7 or more, else unset)
 #                              the ego's strongest braking in m/s^2 that the policy is told and the shadow env allows
 #                              (not in the reference, whose cars all brake at 5 m/s^2 and are not told;
 #                              src/cosim/README.md). Only for a run trained with env.brake_limit_random_max_mps2,
 #                              within [5, that value]: the policy server refuses the rest before a CARLA server
-#                              starts. Set, the results folder's name gets _brake<value>. run_info.txt:
-#                              brake_limit_mps2 (empty: unset)
-#   COSIM_STEER_LIMIT_RAD (unset), COSIM_LATERAL_LIMIT_MPS2 (unset)
+#                              starts. 7 is what CARLA 0.9.15's cars brake at (cosim/README.md); empty text: the
+#                              reference's 5. Set, by the caller or by this default, the results folder's name gets
+#                              _brake<value>. run_info.txt: brake_limit_mps2 (empty: unset)
+#   COSIM_STEER_LIMIT_RAD (0.83 for a run trained with env.steer_limit_random_max_rad of 0.83 or more, else unset),
+#   COSIM_LATERAL_LIMIT_MPS2 (7 for a run trained with env.lateral_limit_random_max_mps2 of 7 or more, else unset)
 #                              the same for the ego's largest steering angle (the reference: 0.55 rad) and its largest
-#                              lateral acceleration (4 m/s^2), for a run trained with env.steer_limit_random_max_rad or
-#                              env.lateral_limit_random_max_mps2, within [0.5, that value] and [4, that value]. The
-#                              leaderboards' Lincoln steers by 0.83 (src/cosim/README.md). Set, they name the results
-#                              folder: _steer<value>, _lateral<value>. run_info.txt: steer_limit_rad, lateral_limit_mps2
+#                              lateral acceleration (4 m/s^2), for a run trained with one of these keys, within [0.5, that
+#                              value] and [4, that value]; empty text: the reference's. 0.83 is what the leaderboards'
+#                              Lincoln steers by (src/cosim/README.md). Set, they name the results folder: _steer<value>,
+#                              _lateral<value>. run_info.txt: steer_limit_rad, lateral_limit_mps2
 #   COSIM_ACCEL_LIMIT_MPS2 (2.6; the reference's 2.5 until 2026-12-12)
 #                              the ego's positive acceleration cap in m/s^2 that the shadow env allows and the policy
 #                              is told, as the conditioning coefficient C_acc = value / 2.5 that every run is trained
@@ -310,7 +312,20 @@ elif ! [[ "$COSIM_STANDSTILL_JERK_DEADBAND_MPS3" =~ ^[0-9]+([.][0-9]+)?$ ]]; the
     echo "COSIM_STANDSTILL_JERK_DEADBAND_MPS3=\"$COSIM_STANDSTILL_JERK_DEADBAND_MPS3\" must be a number of m/s^3 >= 0 (unset: the reference's 1.5)"
     exit 1
 fi
-# no defaults: unset or empty is the reference's limit; the server checks a set value against the run's trained range
+# A run whose cars' limits were drawn up to what the CARLA car can do, or beyond, is told the CARLA car's unless the caller
+# names another (empty: the reference's): 7 m/s^2 of braking, 0.83 rad of steering, 7 m/s^2 of cornering. The trainer's
+# defaults since 2026-12-14 are such a run (the braking limit since 2026-12-13), and k_0161_1000 to k_0168_1000 were
+# evaluated so by name. A run without a key has no input for it
+for told in "COSIM_BRAKE_LIMIT_MPS2 brake_limit_random_max_mps2 7" "COSIM_STEER_LIMIT_RAD steer_limit_random_max_rad 0.83" \
+            "COSIM_LATERAL_LIMIT_MPS2 lateral_limit_random_max_mps2 7"; do
+    read -r limit_name trained_key car_limit <<< "$told"
+    trained_limit=$(sed -n "s/^  $trained_key: \([0-9][0-9.]*\)\$/\1/p" "$RUN_DIR/config_full.yaml" 2>/dev/null)
+    if [ -z "${!limit_name+set}" ] \
+        && awk -v trained="${trained_limit:-0}" -v car="$car_limit" 'BEGIN { exit !(trained + 0 >= car + 0) }'; then
+        printf -v "$limit_name" %s "$car_limit"
+    fi
+done
+# no other defaults: unset or empty is the reference's limit; the server checks a set value against the run's trained range
 for limit in "COSIM_BRAKE_LIMIT_MPS2 m/s^2 5" "COSIM_STEER_LIMIT_RAD rad 0.55" "COSIM_LATERAL_LIMIT_MPS2 m/s^2 4"; do
     read -r limit_name limit_unit reference_limit <<< "$limit"
     limit_value=${!limit_name:-}

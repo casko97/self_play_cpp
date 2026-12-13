@@ -40,6 +40,7 @@ std::string make_run_dir() {
     std::filesystem::create_directories(run_dir);
     TrainerConfig config;
     config_set_reference_design(config);  // the design of the trace goldens (the defaults until 2026-12-01)
+    config_set_reference_data(config);    // and their cars (the defaults until 2026-12-13)
     std::ofstream(run_dir + "/config_full.yaml") << config_to_yaml(config, true);
     std::ofstream(run_dir + "/config.yaml") << config_to_yaml(config, false);
     const ParamLayout layout = param_layout(trainer_policy_shape(config, observation_layout(config.env)));

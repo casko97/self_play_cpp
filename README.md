@@ -39,15 +39,16 @@ Besides reproducing OpenGigaflow, this codebase supports training the policy on 
 **Driving quality**
 
 The default training mixes self-play (300 B samples) with replays of recorded drives from nuPlan and NuRec (75 B
-samples). The latest config (run `k_0151_1000`) compared to OpenGigaflow seed 1000:
+samples). Run `k_0163_1000`, the latest config that has been evaluated, compared to OpenGigaflow seed 1000. The defaults have since
+been given a more realistic car (it turns about its rear axle, reacts late and understeers):
 
-| Benchmark | OpenGigaflow | This trainer's defaults |
+| Benchmark | OpenGigaflow | This trainer |
 |---|---|---|
-| nuPlan Val14, reactive (closed-loop score) | 91.7 | **93.8** |
-| nuPlan Val14, non-reactive | 87.6 | **93.1** |
-| CARLA longest6 v2 (driving score) | 55 | **66** |
-| AlpaSim (score) | 86.3 | **93.4** |
-| Self-play (km per infraction) | **820,000** | 104,000 |
+| nuPlan Val14, reactive (closed-loop score) | 91.7 | **93.5** |
+| nuPlan Val14, non-reactive | 87.6 | **92.7** |
+| CARLA longest6 v2 (driving score) | 55 | **70** |
+| AlpaSim (score) | 86.3 | **93.7** |
+| Self-play (km per infraction) | **820,000** | 62,000 |
 
 ## Build and run
 

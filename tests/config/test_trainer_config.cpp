@@ -160,10 +160,34 @@ TEST_CASE(the_defaults_are_the_best_configuration_and_the_reference_design_is_se
 // Since 2026-12-07 the defaults train run k_0129_1000's data (the user: "k_0129_1000 seems superior to 128 so it can become
 // the new default"; before it k_0127_1000's): log replay beside self-play, 90 % nuPlan's train split and 10 % NuRec's, only
 // starts on the road, the goal at a route's end as a truncation, the goals 35 to 350 m apart, and red lights counted by lane.
-// Since 2026-12-08 with a replay ego whose top speed covers its log, which is run k_0151_1000's data.
-// config_set_reference_data gives the reference's, self-play with its red-light check: two keys away, and valid.
-TEST_CASE(the_default_training_data_is_k_0129_1000s_and_the_references_is_two_keys_away) {
+// Since 2026-12-08 with a replay ego whose top speed covers its log, which is run k_0151_1000's data, and since 2026-12-13
+// in run k_0163_1000's world (the user: "add the 163 to the default then so that future runs all use this setting"): cars
+// that brake at up to 11 m/s^2 and accelerate at up to 7.5 (C_acc 3.0), and three in four wrecks that leave once waited for.
+// Since 2026-12-14 with run k_0168_1000's car too (the user: "Ok make 168 the default + 163"): the ten car's options.
+// config_set_reference_data gives the reference's, self-play with its red-light check, cars and wrecks: fifteen keys away,
+// and valid. The simulator's own defaults stay the reference's.
+TEST_CASE(the_default_training_data_is_k_0163_1000s_with_k_0168_1000s_car_and_the_references_is_fifteen_keys_away) {
     TrainerConfig config;
+    for (const auto &[key, value] : {std::pair{config.env.steer_limit_random_max_rad, 0.85},
+                                     std::pair{config.env.lateral_limit_random_max_mps2, 8.0},
+                                     std::pair{config.env.swerve_jerk_mps3, 15.0},
+                                     std::pair{config.env.rear_axle_random_max_ratio, 0.34},
+                                     std::pair{config.env.understeer_random_max_s2pm2, 0.002},
+                                     std::pair{config.env.steer_lag_random_max_s, 0.3},
+                                     std::pair{config.env.accel_lag_random_max_s, 0.3},
+                                     std::pair{config.env.steer_offset_random_max_rad, 0.07}}) {
+        CHECK(key.has_value);
+        CHECK_EQ(key.value, value);
+    }
+    CHECK(config.env.grip_circle && config.env.obs_measured_motion);
+    CHECK(config.env.brake_limit_random_max_mps2.has_value);
+    CHECK_EQ(config.env.brake_limit_random_max_mps2.value, 11.0);
+    CHECK(config.env.accel_scale_random_max.has_value);
+    CHECK_EQ(config.env.accel_scale_random_max.value, 3.0);
+    CHECK_EQ(config.env.wreck_clear_share, 0.75);
+    const SimEnvConfig simulator;
+    CHECK(!simulator.brake_limit_random_max_mps2.has_value && !simulator.accel_scale_random_max.has_value);
+    CHECK_EQ(simulator.wreck_clear_share, 0.0);
     CHECK(config.extensions.log_replay);
     CHECK_EQ(config.extensions.log_replay_store_dir, "experiments/log_replay_store_nuplan_nurec");
     CHECK_EQ(config.extensions.log_replay_dataset_weights, "nuplan=0.9,nurec=0.1");
@@ -181,7 +205,15 @@ TEST_CASE(the_default_training_data_is_k_0129_1000s_and_the_references_is_two_ke
     ConfigResult valid = config_validate(reference);
     if (!valid) test::note(valid.error());
     CHECK(valid.has_value());
-    const std::vector<std::string> expected = {"extensions.log_replay", "extensions.red_light_rule"};
+    const std::vector<std::string> expected = {
+        "env.accel_lag_random_max_s",     "env.accel_scale_random_max",      "env.brake_limit_random_max_mps2",
+        "env.grip_circle",                "env.lateral_limit_random_max_mps2", "env.obs_measured_motion",
+        "env.rear_axle_random_max_ratio", "env.steer_lag_random_max_s",      "env.steer_limit_random_max_rad",
+        "env.steer_offset_random_max_rad", "env.swerve_jerk_mps3",           "env.understeer_random_max_s2pm2",
+        "env.wreck_clear_share",          "extensions.log_replay",           "extensions.red_light_rule"};
+    CHECK(differing_keys(config, reference) == expected);
+    // and those thirteen env keys are all that a training's env section has beside the simulator's defaults
+    reference.env = simulator;
     CHECK(differing_keys(config, reference) == expected);
 }
 
@@ -257,7 +289,8 @@ TEST_CASE(yaml_output_reads_back_to_the_same_configuration) {
 // deliberate change of the writer or of a default, the golden update mode writes them anew (SPC_UPDATE_GOLDENS=1,
 // tools/regenerate_goldens.sh, which then also writes the wandb goldens). default_design is the defaults (since
 // 2026-12-01 the best configuration: native FP8 on the second design with bf16 heads and a shared network; since
-// 2026-12-07 with run k_0127_1000's log replay and red-light rule); the four others start from the reference's design
+// 2026-12-07 with run k_0127_1000's log replay and red-light rule, since 2026-12-13 in run k_0163_1000's world, since
+// 2026-12-14 with run k_0168_1000's car); the four others start from the reference's design
 // (config_set_reference_design), have bf16 products and the defaults' training data.
 TEST_CASE(the_config_files_of_a_run_are_the_golden_files) {
     struct Design {
@@ -323,39 +356,37 @@ TEST_CASE(the_red_light_rule_is_by_lane_by_default) {
 }
 
 // The range of the acceleration limit (env.accel_scale_random_max, ours, 2026-12-11; sim/README.md "The range of the
-// acceleration limit"): null by default, the reference's C_acc draw; a value is the top of the draw and is written into
-// both of a run's files. Its range (above 1.5, at most 4) is the env section's check, which the trainer runs at its
-// start (env_config_error, tests/env/test_env_config.cpp), not config_validate's.
-TEST_CASE(the_range_of_the_acceleration_limit_is_the_references_by_default_and_written_into_both_files) {
+// acceleration limit"): 3.0 by default since 2026-12-13, null is the reference's C_acc draw; a value is the top of the
+// draw, and either is written into both of a run's files. Its range (above 1.5, at most 4) is the env section's check,
+// which the trainer runs at its start (env_config_error, tests/env/test_env_config.cpp), not config_validate's.
+TEST_CASE(the_range_of_the_acceleration_limit_reaches_3_by_default_and_is_written_into_both_files) {
     TrainerConfig config;
-    CHECK(!config.env.accel_scale_random_max.has_value);
-    CHECK(config_to_yaml(config, true).find("  accel_scale_random_max: null\n") != std::string::npos);
-    REQUIRE(config_apply_override(config, "env.accel_scale_random_max=3.0").has_value());
-    CHECK(config.env.accel_scale_random_max.has_value);
-    CHECK_EQ(config.env.accel_scale_random_max.value, 3.0);
-    ConfigResult valid = config_validate(config);
-    if (!valid) test::note(valid.error());
-    CHECK(valid.has_value());
     CHECK(config_to_yaml(config, true).find("  accel_scale_random_max: 3.0\n") != std::string::npos);
     CHECK(config_to_yaml(config, false).find("  accel_scale_random_max: 3.0\n") != std::string::npos);
     REQUIRE(config_apply_override(config, "env.accel_scale_random_max=null").has_value());
     CHECK(!config.env.accel_scale_random_max.has_value);
-}
-
-// Wrecks that are cleared (env.wreck_clear_share, ours, 2026-12-13; sim/README.md "Wrecks that are cleared"): 0 by
-// default, the reference, whose wrecks stay; a share is written into both of a run's files. The env section's check
-// keeps it within [0, 1] (tests/env/test_env_config.cpp).
-TEST_CASE(wrecks_stay_by_default_and_the_share_that_leaves_is_written_into_both_files) {
-    TrainerConfig config;
-    CHECK_EQ(config.env.wreck_clear_share, 0.0);
-    CHECK(config_to_yaml(config, true).find("  wreck_clear_share: 0.0\n") != std::string::npos);
-    REQUIRE(config_apply_override(config, "env.wreck_clear_share=0.75").has_value());
-    CHECK_EQ(config.env.wreck_clear_share, 0.75);
     ConfigResult valid = config_validate(config);
     if (!valid) test::note(valid.error());
     CHECK(valid.has_value());
+    CHECK(config_to_yaml(config, true).find("  accel_scale_random_max: null\n") != std::string::npos);
+    REQUIRE(config_apply_override(config, "env.accel_scale_random_max=2.0").has_value());
+    CHECK(config.env.accel_scale_random_max.has_value);
+    CHECK_EQ(config.env.accel_scale_random_max.value, 2.0);
+}
+
+// Wrecks that are cleared (env.wreck_clear_share, ours, 2026-12-13; sim/README.md "Wrecks that are cleared"): 0.75 by
+// default, 0 is the reference, whose wrecks stay; either is written into both of a run's files. The env section's check
+// keeps it within [0, 1] (tests/env/test_env_config.cpp).
+TEST_CASE(three_in_four_wrecks_leave_by_default_and_the_share_is_written_into_both_files) {
+    TrainerConfig config;
     CHECK(config_to_yaml(config, true).find("  wreck_clear_share: 0.75\n") != std::string::npos);
     CHECK(config_to_yaml(config, false).find("  wreck_clear_share: 0.75\n") != std::string::npos);
+    REQUIRE(config_apply_override(config, "env.wreck_clear_share=0").has_value());
+    CHECK_EQ(config.env.wreck_clear_share, 0.0);
+    ConfigResult valid = config_validate(config);
+    if (!valid) test::note(valid.error());
+    CHECK(valid.has_value());
+    CHECK(config_to_yaml(config, true).find("  wreck_clear_share: 0.0\n") != std::string::npos);
 }
 
 // Log-replay training (extensions.log_replay, user 2026-12-04) is on by default since 2026-12-07 and has ten settings
@@ -1249,6 +1280,45 @@ TEST_CASE(a_runs_settings_read_as_what_it_trained) {
     CHECK(read("config_full.yaml").extensions.log_replay_top_speed_covers_log);
     write("config_full.yaml", log_replay_run + "  log_replay_top_speed_covers_log: false\n");
     CHECK(!read("config_full.yaml").extensions.log_replay_top_speed_covers_log);
+
+    // the cars and the wrecks of the training's world (config_default_env): the defaults since 2026-12-13, but a file
+    // without a key is a run's from before it. k_0151_1000's has none of the three, k_0161_1000's the braking limit,
+    // k_0162_1000's the range of C_acc too, k_0163_1000's all of them
+    auto check_world = [&](const std::string &text, double brake_limit, double accel_scale, double wreck_share) {
+        write("config_full.yaml", text);
+        const SimEnvConfig env = read("config_full.yaml").env;
+        CHECK_EQ(env.brake_limit_random_max_mps2.has_value, brake_limit > 0.0);
+        CHECK_EQ(env.brake_limit_random_max_mps2.value, brake_limit);
+        CHECK_EQ(env.accel_scale_random_max.has_value, accel_scale > 0.0);
+        CHECK_EQ(env.accel_scale_random_max.value, accel_scale);
+        CHECK_EQ(env.wreck_clear_share, wreck_share);
+    };
+    std::string world_run = log_replay_run + "env:\n  num_agents: 1024\n";
+    check_world(world_run, 0.0, 0.0, 0.0);
+    check_world(world_run += "  brake_limit_random_max_mps2: 11.0\n", 11.0, 0.0, 0.0);
+    check_world(world_run += "  accel_scale_random_max: 3.0\n", 11.0, 3.0, 0.0);
+    check_world(world_run += "  wreck_clear_share: 0.75\n", 11.0, 3.0, 0.75);
+    check_world(world_run + "  brake_limit_random_max_mps2: null\n", 0.0, 3.0, 0.75);
+    // the car's options (the defaults since 2026-12-14): k_0163_1000's file has none of the ten, k_0168_1000's all of them
+    auto read_car = [&](const std::string &text) {
+        write("config_full.yaml", text);
+        return read("config_full.yaml").env;
+    };
+    const SimEnvConfig old_car = read_car(world_run);
+    CHECK(!old_car.steer_limit_random_max_rad.has_value && !old_car.lateral_limit_random_max_mps2.has_value);
+    CHECK(!old_car.swerve_jerk_mps3.has_value && !old_car.grip_circle && !old_car.obs_measured_motion);
+    CHECK(!old_car.rear_axle_random_max_ratio.has_value && !old_car.understeer_random_max_s2pm2.has_value);
+    CHECK(!old_car.steer_lag_random_max_s.has_value && !old_car.accel_lag_random_max_s.has_value);
+    CHECK(!old_car.steer_offset_random_max_rad.has_value);
+    const SimEnvConfig new_car = read_car(
+        world_run + "  steer_limit_random_max_rad: 0.85\n  lateral_limit_random_max_mps2: 8.0\n  swerve_jerk_mps3: 15.0\n"
+                    "  grip_circle: true\n  rear_axle_random_max_ratio: 0.34\n  understeer_random_max_s2pm2: 0.002\n"
+                    "  steer_lag_random_max_s: 0.3\n  accel_lag_random_max_s: 0.3\n  steer_offset_random_max_rad: 0.07\n"
+                    "  obs_measured_motion: true\n");
+    TrainerConfig with_new_car, defaults;
+    with_new_car.env = new_car;
+    with_new_car.env.num_agents = defaults.env.num_agents;  // the file names its own count
+    CHECK(differing_keys(with_new_car, defaults).empty());
 
     // the reference's own run: only config.yaml, with no extensions section at all
     std::filesystem::remove(dir + "/config_full.yaml");

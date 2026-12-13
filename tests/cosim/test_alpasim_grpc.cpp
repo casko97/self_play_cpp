@@ -4,7 +4,7 @@
 // float32 fields read as doubles, an actor's yaw from its quaternion, the command sent as float32. A golden scene's
 // recorded inputs, rounded to float32 as AlpaSim's wire carries them, go through both, and the commands must agree bit
 // for bit (the service itself gives the reference teacher's commands bit for bit: test_alpasim_service.cpp). A
-// service error reaches the caller as UNKNOWN with the service's message.
+// service error reaches the caller as UNKNOWN with the service's message. Calls that arrive at once are all answered.
 //
 // Goal mode alpasim_route (the teacher of alpasim-training 2469b83): a recorded rollout's messages
 // (tests/golden/alpasim_route/<scene>.trace.jsonl.gz), sent as AlpaSim's runtime sent them, give that teacher's
@@ -39,6 +39,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <latch>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -533,6 +534,37 @@ TEST_CASE(the_driver_server_answers_as_the_service_under_it) {
     common::VersionId version;
     REQUIRE(client.stub->get_version(&context, common::Empty(), &version).ok());
     CHECK(version.version_id() == "spc-alpasim-egodriver");
+}
+
+TEST_CASE(calls_that_arrive_at_once_are_all_answered) {
+    // gRPC's server refuses a call that finds no thread ("Server Threadpool Exhausted"), where the reference's pool lets it
+    // wait. A rollout sends six calls at once: three images, the ego motion, the route and the ground truth. Here they
+    // are calls that hold their thread while a scene loads.
+    const std::vector<std::string> scenes = golden_scene_ids();
+    REQUIRE(!scenes.empty());
+    auto manifest = spc::alpasim_manifest_read(kGolden);
+    REQUIRE(manifest.has_value());
+    spc::AlpasimService service(golden_run(), *manifest, service_settings(), standing_policy);
+    auto server = spc::AlpasimDriverServer::start(service, 1);
+    REQUIRE(server.has_value());
+    DriverClient client(std::format("localhost:{}", (*server)->port()));
+    constexpr size_t kCalls = 6;
+    std::vector<grpc::Status> answers(kCalls);
+    std::latch together(kCalls);
+    std::vector<std::thread> calls;
+    for (size_t k = 0; k < kCalls; ++k) {
+        service.assign_scene(std::format("{:032x}", k), scenes.front());
+        calls.emplace_back([&, k] {
+            together.arrive_and_wait();
+            answers[k] = client.start(std::format("{:032x}", k));
+        });
+    }
+    for (std::thread &call : calls) call.join();
+    for (const grpc::Status &answer : answers) {
+        if (!answer.ok()) test::note(std::format("gRPC {} {}", static_cast<int>(answer.error_code()), answer.error_message()));
+        CHECK(answer.ok());
+    }
+    CHECK_EQ(service.active_sessions(), kCalls);
 }
 
 TEST_CASE(an_evaluation_runs_the_runtimes_scenes_in_batches_through_the_driver) {

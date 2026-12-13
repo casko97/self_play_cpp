@@ -156,3 +156,123 @@ model in your plan even though it is so cheap. Why?"
   (job 15125). What to look for: the five tight right turns on AlpaSim (`k_0164_1000`), Town13 runs that end in tight turns
   (`k_0165_1000`), AlpaSim without the correction against with it, nuPlan progress and self-play kilometres per infraction as signs
   of a timid policy (`k_0166_1000`).
+
+## What came of the five runs
+
+2026-12-13, 22:05 to 23:30; one seed each. The scripts are on `jaeger-home` in `experiments/scratch/vehicle_dynamics/results/`
+(`README.md` there).
+
+- **No group of options raises a benchmark's score by more than two trainings of one recipe differ anyway; the rear axle does
+  better on AlpaSim's distance between at-fault incidents (next item)** (0.005 and 0.014 on
+  nuPlan, 0.017 on AlpaSim, 3.3 DS on longest6 v2, a factor of 1.4 in self-play's km per infraction; `docs/evaluation.md`
+  section 8.3), and all of them together are not the sum of the parts. The score, then the difference from `k_0162_1000` with its
+  standard error over the scenarios, scenes or routes (Town13's 20 routes are ten roads, each driven with two sets of scenarios,
+  so ten differences):
+
+  | | nuPlan reactive | nuPlan non-reactive | AlpaSim | longest6 v2 DS | Town13 completion | Town13 NDS | self-play: infractions (km each) |
+  |---|---|---|---|---|---|---|---|
+  | `k_0162_1000` | 0.9300 | 0.9180 | 0.9629 | 67.43 | 43.96 % | 10.05 | 60 (71,492) |
+  | `k_0164_1000`, rear axle | 0.9310, +0.001 +- 0.004 | 0.9093, -0.009 +- 0.006 | 0.9564, -0.007 +- 0.011 | 62.98, -4.5 +- 4.1 | 20.00 %, -24.0 +- 8.6 | 6.35, -3.7 +- 2.1 | 55 (79,486) |
+  | `k_0165_1000`, steering limit | 0.9337, +0.004 +- 0.004 | 0.9256, +0.008 +- 0.005 | 0.9467, -0.016 +- 0.011 | 73.01, +5.6 +- 3.8 | 32.09 %, -11.9 +- 7.4 | 10.31, +0.3 +- 2.2 | 37 (114,794) |
+  | `k_0166_1000`, hidden answer, measured motion | 0.9357, +0.006 +- 0.004 | 0.9288, +0.011 +- 0.006 | 0.9468, -0.016 +- 0.010 | 70.25, +2.8 +- 4.5 | 29.76 %, -14.2 +- 10.2 | 7.07, -3.0 +- 1.6 | 44 (94,321) |
+  | `k_0167_1000`, lateral limit, swerves, grip | 0.9391, +0.009 +- 0.004 | 0.9281, +0.010 +- 0.006 | 0.9559, -0.007 +- 0.010 | 66.71, -0.7 +- 4.0 | 27.37 %, -16.6 +- 9.6 | 9.36, -0.7 +- 2.0 | 43 (100,946) |
+  | `k_0168_1000`, all | 0.9336, +0.004 +- 0.005 | 0.9174, -0.001 +- 0.007 | 0.9613, -0.002 +- 0.010 | 65.23, -2.2 +- 3.9 | 45.45 %, +1.5 +- 8.3 | 12.19, +2.1 +- 1.7 | 82 (51,201) |
+
+- **The rear axle does what it was built for: AlpaSim drives farther between at-fault incidents, though its score stays.** The
+  user, 2026-12-13, to a table without it: "include km/infraction in alpasim which is what we expected to improve". The two runs
+  with it had 5 at-fault incidents in 164 km (32.8 km each), the five others of `k_0162_1000` to `k_0168_1000` 31 in 409 km
+  (13.2): one-sided p 0.03, or 0.02 with `k_0151`, `k_0155` and `k_0161_1000` among the others. One run alone proves little:
+  `k_0155_1000` reached 40.4 km without it. (`alpasim_km.py`; an incident is a scene that touches the road edge or collides.)
+
+  | | km per at-fault incident | at fault: road edge, collision | km per incident of any kind | scenes at 0 for leaving the corridor |
+  |---|---|---|---|---|
+  | `k_0162_1000` | 11.8 | 6, 1 | 8.2 | 4 |
+  | `k_0163_1000`, wrecks that leave | 13.6 | 4, 2 | 10.2 | 16 |
+  | `k_0164_1000`, rear axle | 41.0 | 2, 0 | 20.5 | 10 |
+  | `k_0165_1000`, steering limit | 16.3 | 2, 3 | 11.7 | 13 |
+  | `k_0166_1000`, hidden answer (without the correction) | 9.0 (8.0) | 5, 4 (7, 3) | 6.8 (6.7) | 8 (9) |
+  | `k_0167_1000`, lateral limit, swerves, grip | 20.6 | 4, 0 | 8.2 | 10 |
+  | `k_0168_1000`, all | 27.4 | 1, 2 | 13.7 | 10 |
+
+  The five tight right turns all pass (`k_0164_1000` 5 of 5; `k_0168_1000` 4, the fifth left the corridor; `k_0151_1000` 0,
+  `k_0162_1000` 3). The score also counts the scenes that leave the corridor, of which the baseline happened to have the fewest, so it
+  does not show the gain. Against it: `k_0164_1000` has the weakest Town13 and the lowest non-reactive nuPlan score of the five.
+- **The steering limit has the best self-play and the best longest6 v2 of the five, neither beyond the noise**: `k_0162_1000`'s
+  own 17 longest6 v2 evaluations, whose settings differ a little, lie between 63.8 and 73.9 DS. Failed Town13 runs end in a turn
+  tighter than the reference's 0.55 rad as often as before: 9 of 51 were in one in their last 10 s (8 of 42).
+- **The hidden answer makes the car calmer, the clearest effect of all.** nuPlan's comfort rises by 2.4 +- 0.7 points (reactive)
+  and 2.6 +- 0.8 (non-reactive), its time to collision by 1.2 +- 0.5 and 3.3 +- 0.8; `k_0168_1000`, the other run with it, gains
+  2.5 +- 0.7 and 2.8 +- 0.8 in comfort too, and both break self-play's comfort bounds about a quarter less often. The price is
+  progress: -1.6 +- 0.3 points on nuPlan reactive, 3 % less way in self-play.
+  *Without our driver's correction* AlpaSim gives it 0.9423 against 0.9468 with it (-0.005 +- 0.005; 8 scenes better, 12 worse).
+  In three runs trained on the reference's car the correction was worth 0.016 (`k_0129_1000`), 0.008 (`k_0132_1000`) and 0.019
+  (`k_0146_1000`). So the policy seems to make up for part of AlpaSim's car by itself, which is what the option is for; one
+  run does not prove it. The same comparison for `k_0168_1000` is job 15245's.
+- **The wider limits are hardly used.** `k_0167_1000` has the best reactive nuPlan score of any run here, 0.9391, by a margin that
+  says nothing (`k_0151_1000` 0.9382). On CARLA, where it is told 7 m/s² and may swerve, it hits as many vehicles per km as the
+  baseline (0.51 against 0.49 on Town13, 0.25 against 0.22 on longest6 v2).
+- **No sixth run with a tyre model** is the advice. Tyres matter above about 5 m/s² of cornering, and on Town13 the two runs that may
+  corner at 7 m/s² do so for 0.016 % (`k_0167_1000`, 5 s in 8.4 h) and 0.029 % (`k_0168_1000`, 15 s in 14.4 h) of the time they
+  move, in 7 and 14 of 60 runs; 99.9 % of it is below 3.5 m/s² (3.0 in the baseline).
+- **Town13 says little about one training.** The seven with the same evaluation settings (`k_0162_1000` to `k_0168_1000`) lie between
+  20.0 and 56.0 % (mean 36.4, standard deviation 12.5). 31 to 53 of a model's 60 runs end off the route, and most at the same
+  few junctions for every model (7.8, 13.5, 16.6, 18, 21.8 and 25.5 % of a route), so the number is which of those
+  junctions a training happens to get through (`town13_val.md`, "Blocked turns").
+- **Why `k_0164_1000` is weak on Town13: narrow roads with oncoming traffic** (user, 2026-12-13: "So far I think its either 168 or
+  164 for the new default. I am concerned why 164 was bad on Town 13."). At InvadingTurn, two-way construction sites, accidents,
+  parked cars and open doors it fails 15 times, where the six other trainings' rates at the same places give 4.2; `k_0168_1000` 9
+  against 12.1 (`narrow.py`). Of the visits to the 65 such places both met, it gets through in 149 of 166 and `k_0168_1000` in 321
+  of 327. It stops before the oncoming or standing car, backs up and tries again until the leaderboard ends the run after 30 m
+  in reverse; `k_0168_1000` moves 0.3 to 0.7 m to the right and passes (road 7, metre 540: 1 of 6 against 5 of 6).
+  *Is it the rear axle?* Partly, it seems. Both cars with it keep more distance: on the same stretches 2.4 and 3.9 % of their
+  passes are closer than 0.5 m to the other vehicle, 5.0 to 7.1 % of the five others'. But `k_0168_1000` has the axle too.
+  It may steer further and does: beyond the reference's 31.5 degrees at 10 % of these places, while 6 of `k_0164_1000`'s 17
+  failed visits were at that limit. So its other options probably make up for what the axle costs there; one seed each does not
+  prove it. Cars that stand behind a turn cost `k_0164_1000` 26 runs (18.9 expected) and `k_0168_1000` 17 (21.7). It backs up no
+  more than the others on the stretches both drive: the 38 m per km of its whole Town13 job come from where its runs end.
+- **The trainings were sound.** 2,555 epochs each, no run-away values, the settings differ from `k_0162_1000`'s in the named keys
+  alone. `k_0162_1000` itself is the odd one: in its second half its value loss jumps to 4.1 and its critic's gradient norm to
+  280 (at most 0.7 and 46 in the others), and in its last 455 epochs its advantage filter keeps 13 % of the rows (22 to 27 % in the
+  six later runs), so its epochs end at 3.5 s against 4.2 to 4.7.
+- **What happened to the jobs.** `k_0165_1000` and `k_0167_1000` were preempted in `low` once and three times and went on.
+  `k_0167_1000` was evaluated on nuPlan twice that way: the same scores to the last digit in all 1,118 scenarios. Job 15193
+  (`k_0168_1000` on AlpaSim, commands as they are) crashed (below); its repeat 15244 waited for a whole node and was replaced
+  by job 15245 on two GPUs of `rtx-01`.
+- **The crash of `spc_alpasim`** (jobs 14696, 2026-12-09, `rtx-00`, and 15193, `rtx-07`; 2 of 45 full evaluations). The user: "the
+  crash might have been the faulty pcie connection on rtx-03 it crashes around once per week". That fits `k_0165_1000`'s first
+  training, which ran there; these two ran elsewhere, and the defect was ours.
+  - *What happened:* a rollout failed on its scene's first frame, before its first drive. In job 14696 the renderer reported
+    "Expected all tensors to be on the same device"; in 15193 three render calls ended as cancelled, the renderers' logs show no
+    reason. AlpaSim closes such a session and plays the rollout again, three times at most. Our driver wrote the closed
+    session's replay, which had no frame, read the first row of an empty array and took all 400 scenes with it, within 150 ms.
+    nuPlan's and CARLA's drivers had the check for a replay without frames, AlpaSim's did not.
+  - *How it was found:* the service alone was clean: all 400 scenes under the address sanitizer (73,661 drives), 64 cold starts at once
+    under the thread sanitizer. The evaluator against a fake runtime over gRPC crashed in 16 of 136 cold starts, each time after a
+    rollout that had failed before its first drive, and the sanitized build gave the stack. With the fix none of 240 crashed.
+    (`results/crash/`; the sanitizer presets do not build the co-simulations, which need the GPU modules' parameter layout.)
+  - *Fixed* with tests that fail on the old code: no replay without a frame, and the writer refuses one. Found beside it: the gRPC
+    server had 2 threads per rollout and refuses a call that finds none, where the reference's pool lets it wait; a rollout
+    sends six calls at once. Now 8 per rollout. No evaluation shows a refused call (49 logs). Job 15247 passed the whole suite
+    on the committed code with this patch (111 tests, and `eval_python_tests` skipped for want of a Python there).
+
+## The new default and its run, `k_0169_2000`
+
+User, 2026-12-14, after the two sections above: "Ok make 168 the default + 163. Afterwards queue a new run since this is a new
+total setting so we need another training."
+
+- **What was changed:** `config_default_env` (`src/config/trainer_config.hpp`) has the ten keys of the car's options with
+  `k_0168_1000`'s values beside `k_0163_1000`'s three, `config_set_reference_data` sets all thirteen back, and a run's file without
+  them reads as before (`docs/training.md` section 4.3, "The training's world"). The CARLA jobs tell a run trained up to them 0.83
+  rad and 7 m/s² of cornering without being asked, as they told the braking limit (`eval/scripts/slurm/eval_longest6_v2.sh`).
+  `--print-config` of the new defaults differs from `k_0168_1000`'s recorded settings in `wreck_clear_share` alone. The 88 CPU
+  tests passed on `jaeger-home`.
+- **The run:** the defaults with no setting named, seed 2000 (both candidates had 1000), 7 ranks, any node but `rtx-03`. Tree
+  `experiments/scratch/trees/default_168` (the clone's `ea1f2cc` with `default_168.patch`: every uncommitted change of code,
+  tests and job scripts of that night, the other session's and the crash fix among them), scripts in
+  `experiments/scratch/default_168/`.
+- **The jobs:** the check 15248 on `rtx-01` (build, three epochs of the defaults and what they record, CARLA's policy server with
+  the told limits, `k_0151_1000`, `k_0163_1000` and `k_0168_1000` in the old and the new evaluation program, the whole suite); behind
+  it the training 15249 with nuPlan and self-play; behind that longest6 v2 15250, Town13 15251 and AlpaSim 15252.
+- **What to read in it:** AlpaSim's km per at-fault incident (33 with the rear axle, 13 without), Town13's narrow roads
+  (`k_0164_1000` failed there, `k_0168_1000` did not) and its cars behind a turn (`k_0163_1000` passed 91 %), self-play's agents
+  that leave the road (`k_0168_1000` had 31 in a million, the others 6 to 13).

@@ -453,7 +453,7 @@ the order they had. Add to the log as the work goes on.
   `experiments/scratch/human_pose_failure/` on the dev PC (`nuplan_progress.py`, `where_reward.py`, `play.sbatch`;
   its `README.md`).
   - *The evaluations* (all six runs ended with their five evaluations; `k_0154_1000`'s AlpaSim job 14696 failed after
-    5 minutes and was not looked into):
+    5 minutes, for the cause see `vehicle_dynamics.md`, "The crash of `spc_alpasim`"):
 
     | run | reward per second | nuPlan reactive | non-reactive | longest6 v2 DS | self-play infractions (km per infraction) | AlpaSim |
     |---|---|---|---|---|---|---|

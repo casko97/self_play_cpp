@@ -132,6 +132,11 @@ of commit 449320c (job 13008, as job 13007 above; byte-identical too). More work
   `overview.csv`'s averages follows that order (a run with its results folder on a memory disk, job 12984: the same
   1,118 rows in another order, CLS 0.9065511109402586 against 0.9065511109402588). Sort the rows to compare.
 - **Training return:** run 0085's seeds span 5.867 to 5.931. A 1 % criterion equals that spread.
+- **Seven trainings around one recipe** (`k_0162_1000` to `k_0168_1000`, 2026-12-12 and 13: 300 B samples, seed 1000, the same
+  evaluations; they differ in the training's car or wrecks, so this spread is the most that luck can be) have these standard
+  deviations: nuPlan 0.003 reactive and 0.007 non-reactive, AlpaSim 0.009 (0.9369 to 0.9629), longest6 v2 3.4 DS and 3.0 NDS,
+  Town13 12.5 points of route completion (20.0 to 56.0 %) and 3.3 NDS, self-play 37 to 82 infractions. Two single runs differ by
+  1.4 times that without a cause: on Town13 a change of 15 points needs more than one training each.
 - **Lane-centre rate in self-play:** seeds of one recipe differ by about 0.010. It rose from 0.809 to 0.830 over a
   run's last quarter and moves by up to 0.05 within 500 epochs of continued training: never set an unfinished
   checkpoint against finished runs.
@@ -142,6 +147,11 @@ of commit 449320c (job 13008, as job 13007 above; byte-identical too). More work
   in AlpaSim's score (a collision in 41 and 60 of the 400 scenes, 4.59 and 7.75 km per at-fault incident). For
   AlpaSim this pair is the only measurement of the spread between runs; the evaluation itself repeats exactly for
   a model (`eval/README.md`).
+- **AlpaSim's second number is the distance between at-fault incidents** (`results.txt`, `avg_dist_between_incidents_at_fault`, in
+  km; user, 2026-12-13: "include km/infraction in alpasim which is what we expected to improve"): give it beside the score. It is
+  the way driven over the scenes that touched the road edge or collided at fault. Leaving the corridor is no incident but costs
+  the scene's score, so the two can part. The 400 scenes are about 82 km and held 2 to 10 such scenes in the runs since
+  `k_0151_1000`, so one run's number is good to a factor of about 1.5: compare counts, over more than one run.
 - **AlpaSim's corridor verdict changed on 2026-12-04, with its checkout** (section 11: b04a6ad of the fork's branch
   `damiano/e2e-corridor-fix` in place of b52dbf2). A scene scores 0 when the ego leaves the corridor sideways
   (`left_corridor_laterally`, 4 m from the recorded path), and AlpaSim drops every step after the first one 4 m from

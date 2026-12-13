@@ -193,7 +193,7 @@ directly with them: `k_0162_1000` has 67.43 with the new ones (job 15126) and 71
 | `k_0136_1000` with a replay car that can drive its log and hits from behind excused (`k_0146_1000`, 100 B) | 0.9232 | 0.9279 | 68.61 | | 79 (52,827) | 0.839 | 0.9117 |
 | `k_0129_1000` with the same two replay settings (`k_0148_1000`, 300 B) | 0.9224 | 0.9111 | 70.66 | | 45 (95,714) | 0.814 | 0.9630 (corrected steering; `k_0129_1000` 0.9183) |
 | `k_0132_1000` with a replay car that can drive its log (`k_0149_1000`, 100 B) | 0.9352 | 0.9288 | 65.21 | | 110 (38,337) | 0.837 | 0.9364 (corrected steering; `k_0132_1000` 0.9248) |
-| `k_0129_1000` with a replay car that can drive its log: the defaults since 2026-12-08 (`k_0151_1000`, 300 B) | **0.9382** | 0.9309 | 65.89 | | 42 (104,181) | 0.840 | 0.9338 (corrected steering; `k_0129_1000` 0.9183) |
+| `k_0129_1000` with a replay car that can drive its log: the defaults from 2026-12-08 to 2026-12-13 (`k_0151_1000`, 300 B) | 0.9382 | 0.9309 | 65.89 | | 42 (104,181) | 0.840 | 0.9338 (corrected steering; `k_0129_1000` 0.9183) |
 | `k_0151_1000` with parking goals, the time limit as a terminal, a replay route that ends with the log and replay goals 20 to 60 m apart (`k_0153_1000`, 300 B; `docs/history/highway_130.md`, "What a log's end is worth"; a failure by the user's word, its two new options removed on 2026-12-09) | 0.9142 | 0.8871 | 65.54 | | 153 (31,143) | 0.825 | 0.9376 (corrected steering; 5.3 km per at-fault incident against `k_0151_1000`'s 8.9) |
 | `k_0151_1000` with `env.human_pose_reward=0.01` (`k_0154_1000`, 300 B; a replay scene's value ran away from epoch 2,189 on, so the model is a damaged one; `docs/history/human_pose_reward.md`) | 0.9320 | 0.9199 | 65.94 | | 45 (87,435) | 0.809 | (job 14696 failed) |
 | the same with `extensions.truncation_value_max=30` (`k_0155_1000`, 300 B; all AlpaSim scores of the human-pose runs with corrected steering) | 0.9360 | 0.9234 | 66.15 | | 42 (103,260) | 0.832 | 0.9570 |
@@ -203,6 +203,12 @@ directly with them: `k_0162_1000` has 67.43 with the new ones (job 15126) and 71
 | at 0.3 (`k_0157_1000`, 300 B; does not learn self-play) | 0.8411 | 0.8528 | 32.14 | | 3,997 (602) | 0.844 | 0.8846 |
 | `k_0151_1000` with the braking limit drawn from 5 to 11 m/s² per agent (`k_0161_1000`, 300 B; CARLA told 7) | 0.9297 | 0.9269 | 70.84 | | 84 (52,098) | 0.835 | 0.9516 (corrected steering) |
 | `k_0161_1000` with C_acc drawn up to 3.0 (`k_0162_1000`, 300 B; CARLA told 7; told 6.1 m/s² of acceleration too, longest6 v2 is 69.04, the number on wandb) | 0.9300 | 0.9180 | 71.26 | | 60 (71,492) | 0.822 | **0.9629** (corrected steering) |
+| `k_0162_1000` with wrecks that leave once someone waits for them: the defaults of 2026-12-13 (`k_0163_1000`, 300 B; `env.wreck_clear_share=0.75`; CARLA with the defaults of 2026-12-12 and told 7, to compare with `k_0162_1000`'s 67.43) | 0.9349 | 0.9273 | 70.21 | | 71 (61,712) | 0.834 | 0.9369 (corrected steering) |
+| `k_0162_1000` with a training car that turns about its rear axle (`k_0164_1000`, 300 B, as the next four; `docs/history/vehicle_dynamics.md`, "What came of the five runs"; CARLA told 7 and with the defaults of 2026-12-12, to compare with 67.43) | 0.9310 | 0.9093 | 62.98 | | 55 (79,486) | 0.819 | 0.9564 (corrected steering; 41.0 km per at-fault incident against `k_0162_1000`'s 11.8) |
+| `k_0162_1000` with the steering limit drawn up to 0.85 rad and told (`k_0165_1000`; CARLA told 0.83 rad) | 0.9337 | 0.9256 | 73.01 | | 37 (114,794) | 0.843 | 0.9467 (corrected steering; 16.3 km) |
+| `k_0162_1000` with hidden understeer, lags and steering offsets, and the measured motion shown (`k_0166_1000`) | 0.9357 | 0.9288 | 70.25 | | 44 (94,321) | 0.821 | 0.9468 (corrected steering; 9.0 km; 0.9423 and 8.0 km without) |
+| `k_0162_1000` with the lateral limit drawn up to 8 m/s² and told, swerves of 15 m/s³ and the grip circle (`k_0167_1000`; CARLA told 7 m/s² of cornering) | **0.9391** | 0.9281 | 66.71 | | 43 (100,946) | 0.828 | 0.9559 (corrected steering; 20.6 km) |
+| `k_0162_1000` with the options of all four, which are defaults since 2026-12-14 (`k_0168_1000`; CARLA told 0.83 rad and 7 m/s² of cornering) | 0.9336 | 0.9174 | 65.23 | | 82 (51,201) | 0.820 | 0.9613 (corrected steering; 27.4 km) |
 | `k_0132_1000` with the comfort bounds at 4.05 m/s² (`k_0147_1000`, 100 B) | 0.9261 | 0.9211 | 57.15 | | 145 (31,456) | 0.820 | 0.9316 (corrected steering; `k_0132_1000` 0.9248) |
 
 - The runs down to the shared backbone were evaluated with the reference's Python pipeline; the two `spc_eval` numbers
@@ -232,7 +238,11 @@ directly with them: `k_0162_1000` has 67.43 with the new ones (job 15126) and 71
   radius of 3 to 7 m gave 43 to 48 % (8 to 10 m: 37 to 39 %; +8.5 +- 2.4 points) and an NDS of 9.3 to 11.9 (9.2 to 10.2), and no cap from 2.6 to 2.95 m/s² changed
   a score beyond the noise (`eval/README.md`, "The goal radius"). All of it is from before the defaults of 2026-12-12
   (goal radius 5 m, cap 2.6 m/s², stop lines across the lanes; section 11), as far as no other value is given; with them
-  `k_0162_1000` has DS 4.88, 44.0 % and NDS 10.05 (job 15125).
+  `k_0162_1000` has DS 4.88, 44.0 % and NDS 10.05 (job 15125), and `k_0163_1000`, the same training with wrecks that leave
+  once someone waits for them, DS 7.93, 56.0 % and NDS 16.26 (job 15154). Five more trainings of `k_0162_1000`'s settings with
+  other changes lie at 20.0, 32.1, 29.8, 27.4 and 45.5 % and an NDS of 6.35, 10.31, 7.07, 9.36 and 12.19 (`k_0164_1000` to
+  `k_0168_1000`, the car's options; jobs 15174, 15178, 15182, 15187 and 15191), so one training says little about a change of ten
+  points (`docs/history/town13_val.md`, "Blocked turns").
 - AlpaSim (official score, 400 scenes): the reference's run 86 model (`reference_runs/k_scaled_0086_1000`) 0.7901,
   with the reference's pipeline (the user's job 6823) and with `spc_alpasim`; since 2026-11-29 in every evaluation
   suite (user). Job 10770's run 0.7427 (5.83 km per at-fault incident, a collision in 11.5 % of the scenes) and

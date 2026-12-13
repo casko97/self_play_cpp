@@ -7,7 +7,10 @@
 // runtime sent them, through the service's calls give that teacher's commands bit for bit (the driver gets every
 // pose since the drive before and the route with its time); a route of another time than the drive and a first
 // drive without the ego's motion are refused as that teacher refuses them.
+// A session that ends before its first drive writes no replay and harms nothing. Sessions that run at once, each on a
+// thread of its own as gRPC's server runs them, give the commands they give alone.
 #include "cosim/alpasim_service.hpp"
+#include "cosim/cosim_obs_replay.hpp"
 #include "tests/cosim/alpasim_golden.hpp"
 #include "tests/harness/test_harness.hpp"
 
@@ -15,10 +18,12 @@
 #include <filesystem>
 #include <format>
 #include <expected>
+#include <latch>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifndef SPC_TEST_OUTPUT_DIR
@@ -289,4 +294,109 @@ TEST_CASE(the_service_refuses_what_the_route_teacher_refuses) {
         CHECK_EQ(command->error(), std::string("need at least 3 poses in the last 0.5 s, got 1"));
         break;
     }
+}
+
+TEST_CASE(a_session_that_ends_before_its_first_drive_writes_no_replay) {
+    // AlpaSim closes the session of a rollout that fails before its first drive and starts the rollout again (job 14696:
+    // its renderer failed on a scene's first frame). The replay of such a session has no frame: writing it crashed the
+    // whole evaluation (jobs 14696 and 15193).
+    const auto scenes = golden_scenes(kGoldenRoute);
+    REQUIRE(!scenes.empty());
+    const std::string &scene_id = scenes.front().first;
+    auto manifest = spc::alpasim_manifest_read(kGoldenRoute);
+    REQUIRE(manifest.has_value());
+    const std::string replay_dir = kOutput + "/undriven";
+    std::filesystem::remove_all(replay_dir);
+    std::filesystem::create_directories(replay_dir);
+    auto policy = [](std::span<const float>, bool) { return spc::CosimPolicyStep{}; };
+    spc::AlpasimService service(golden_run(), *manifest, route_service_settings(replay_dir), policy);
+    const std::string session = "cccccccccccccccccccccccccccccccc";
+    service.assign_scene(session, scene_id);
+    REQUIRE(service.start_session(session).has_value());
+    REQUIRE(service.submit_image(session).has_value());
+    const auto closed = service.close_session(session);
+    if (!closed) test::note(closed.error());
+    REQUIRE(closed.has_value());
+    const auto record = service.pop_record(session);
+    REQUIRE(record.has_value());
+    CHECK_EQ(record->num_steps, int64_t{0});
+    // the retry, which the evaluation gives up (a batch that failed)
+    REQUIRE(service.start_session(session).has_value());
+    service.discard_session(session);
+    CHECK_EQ(service.active_sessions(), size_t{0});
+    CHECK(std::filesystem::is_empty(replay_dir));
+
+    const auto written = spc::cosim_obs_replay_write(spc::CosimObsReplay{}, SimEnvConfig{}, 1, replay_dir + "/none", true, nullptr);
+    REQUIRE(!written.has_value());
+    CHECK_EQ(written.error(), replay_dir + "/none: a replay without frames");
+    CHECK(std::filesystem::is_empty(replay_dir));
+}
+
+TEST_CASE(sessions_at_once_answer_as_they_do_alone) {
+    const auto scenes = golden_scenes(kGoldenRoute);
+    REQUIRE(scenes.size() >= 4);
+    auto manifest = spc::alpasim_manifest_read(kGoldenRoute);
+    REQUIRE(manifest.has_value());
+    const std::string replay_dir = kOutput + "/at_once";
+    std::filesystem::remove_all(replay_dir);
+    std::filesystem::create_directories(replay_dir);
+    // the action is a hash of the whole observation row: one wrong float in it changes the commands
+    auto policy = [](std::span<const float> row, bool) {
+        const uint32_t crc = golden::crc32_zlib(row.data(), row.size_bytes());
+        spc::CosimPolicyStep step;
+        step.action = {static_cast<float>(crc & 0xffff) / 65535.0f - 0.5f, static_cast<float>(crc >> 16) / 65535.0f - 0.5f};
+        step.action_index = static_cast<int>(crc % 12);
+        step.probs.assign(12, 1.0f / 12.0f);
+        return step;
+    };
+    spc::AlpasimService service(golden_run(), *manifest, route_service_settings(replay_dir), policy);
+    using Commands = std::vector<std::array<uint64_t, 2>>;
+    // a whole session; an error ends it, as its text (the harness's checks belong to the test's own thread)
+    auto drive = [&service](const std::string &session, const std::string &scene_id, const std::vector<TraceMessage> &trace,
+                            Commands &commands) -> std::string {
+        service.assign_scene(session, scene_id);
+        if (auto started = service.start_session(session); !started) return started.error();
+        for (const TraceMessage &message : trace) {
+            std::expected<void, std::string> sent;
+            if (message.kind == "image") sent = service.submit_image(session);
+            if (message.kind == "ego") sent = service.submit_egomotion(session, message.poses, message.states);
+            if (message.kind == "route") sent = service.submit_route(session, message.route);
+            if (!sent) return sent.error();
+            if (message.kind != "drive") continue;
+            const auto command = service.drive(session, message.time_now_us, message.actors);
+            if (!command) return command.error();
+            commands.push_back({std::bit_cast<uint64_t>(command->steering_rad), std::bit_cast<uint64_t>(command->accel_mps2)});
+        }
+        const auto closed = service.close_session(session);
+        return closed ? "" : closed.error();
+    };
+    std::vector<std::vector<TraceMessage>> traces;
+    for (const auto &[scene_id, bin_name] : scenes) traces.push_back(load_trace(scene_id));
+    // the sessions at once come first: what the first use of something sets up is set up under them
+    constexpr size_t kSessions = 16;
+    std::vector<Commands> at_once(kSessions);
+    std::vector<std::string> errors(kSessions);
+    std::latch together(kSessions);
+    std::vector<std::thread> threads;
+    for (size_t k = 0; k < kSessions; ++k) {
+        threads.emplace_back([&, k] {
+            const size_t scene = k % scenes.size();
+            together.arrive_and_wait();
+            errors[k] = drive(std::format("{:032x}", k), scenes[scene].first, traces[scene], at_once[k]);
+        });
+    }
+    for (std::thread &thread : threads) thread.join();
+    std::vector<Commands> alone(scenes.size());
+    for (size_t scene = 0; scene < scenes.size(); ++scene) {
+        const std::string error = drive(std::format("{:032x}", kSessions + scene), scenes[scene].first, traces[scene], alone[scene]);
+        if (!error.empty()) test::note(error);
+        CHECK(error.empty());
+        CHECK(alone[scene].size() > 170);  // a whole rollout
+    }
+    for (size_t k = 0; k < kSessions; ++k) {
+        if (!errors[k].empty()) test::note(std::format("session {}: {}", k, errors[k]));
+        CHECK(errors[k].empty());
+        CHECK(at_once[k] == alone[k % scenes.size()]);
+    }
+    CHECK_EQ(service.active_sessions(), size_t{0});
 }

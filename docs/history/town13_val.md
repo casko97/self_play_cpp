@@ -2365,3 +2365,47 @@ behavior?" Scripts and data: `experiments/scratch/blocked_turns/` on `jaeger-hom
   the ones that stay are met again and again. This policy does not wait in 88 % of its meetings with wrecks, so a vehicle that has stood for
   20 s still moves within 10 s in only 7 % of the cases (4 %): how much the rule teaches depends on the new policy finding out
   that waiting pays.
+- **The result of `k_0163_1000`** (2026-12-13; the run 12:49 to 16:36 on `rtx-06`, the evaluations to 18:41). Town13 and longest6 v2
+  against `k_0162_1000` with the same settings (jobs 15125 and 15126), the difference with the standard error over the routes:
+
+  | | `k_0163_1000` | `k_0162_1000` | difference |
+  |---|---|---|---|
+  | Town13 route completion | 56.0 % | 44.0 % | +12.1 +- 9.6 |
+  | Town13 DS | 7.93 | 4.88 | +3.1 +- 1.3 |
+  | Town13 NDS | 16.26 | 10.05 | +6.2 +- 2.5 |
+  | longest6 v2 route completion | 95.0 % | 85.8 % | +9.2 +- 3.2 |
+  | longest6 v2 DS, NDS | 70.21, 55.16 | 67.43, 55.21 | +2.8 +- 3.9, -0.1 +- 5.5 |
+  | nuPlan reactive, non-reactive | 0.9349, 0.9273 | 0.9300, 0.9180 | +0.005 +- 0.004, +0.009 +- 0.006 |
+  | AlpaSim | 0.9369 | 0.9629 | -0.026 +- 0.011 |
+  | self-play, km per infraction | 61,712 | 71,492 | 71 infractions against 60 |
+
+  Against the mean of `k_0162_1000`'s six Town13 jobs at 4 to 7 m: +10.2 +- 8.3 points, +2.7 +- 1.3 DS, +5.4 +- 2.3 NDS.
+  On Town13 22 runs completed (18), 31 off the route (40), 7 timed out (1); per km 0.43 vehicle collisions (0.49) and 0.014
+  with layout (0.089).
+  - *Blocked turns:* 147 of 162 cars passed, 91 %. At the mix of places this model met, the old one's rates give 82 %. The gain is
+    at places where every training before failed: routes 9 and 19 at metre 1,668 4 of 6 (2 of 102 over seven trainings without
+    the rule), 2 and 12 at 2,955 5 of 6 (21 of 73). Unchanged: routes 0 and 10 at 851 and 1 and 11 at 1,767, 0 of 12, as in
+    nearly every run of every model; the ego comes in the lane to the left of the route's there.
+  - *How much two trainings differ anyway:* with the same evaluation settings and without the rule `k_0162_1000` and four
+    trainings with other changes to the car (`k_0164`, `k_0165`, `k_0166`, `k_0168_1000`) have 44.0, 20.0, 32.1, 29.8 and 45.5 %,
+    an NDS of 10.0, 6.3, 10.3, 7.1 and 12.2, and pass 78, 57, 70, 71 and 83 % of the blocking cars. `k_0163_1000` is above all
+    of them in all three, but it is one training.
+  - *Routes 4 and 14, all six runs, 18.0 %:* at the left turn of InterurbanActorFlow (metre 2,362) the ego arrives 3 m right of
+    the route, in the next lane, and rocks back and forth until the route times out after 15 minutes, with nobody in front of it.
+    `k_0162_1000` got through in 69 of 79, `k_0161_1000` in 0 of 12, so it is not the rule.
+  - *Does it wait where it should go around?* Hardly: AccidentTwoWays holds it up for 110 s (122), ConstructionObstacleTwoWays
+    185 s (169), ParkedObstacleTwoWays 34 s (27), VehicleOpensDoorTwoWays 54 s (21, two places). On the 188 km both drove the
+    average speed is 14.2 against 14.3 km/h; the 14.0 against 16.5 km/h of `results.csv` is the runs that time out. In its training
+    world it still drives around 85 % of the wrecks ahead of it.
+  - *AlpaSim:* 22 scenes at 0 instead of 11, 16 of them left the corridor sideways (4). The seven trainings without the
+    rule lie between 0.9338 and 0.9629, so this may be the training's luck.
+  - *What is left:* 18 of the 38 unfinished runs, 59 % of the route not driven, end at three junctions that the ego enters in
+    the wrong lane: routes 0 and 10, 1 and 11, 4 and 14. The scripts of this evaluation: `experiments/scratch/blocked_turns/r163/`.
+- **The default since** (2026-12-13; user, to these results and the proposal to count goals by lane next: "ok add the 163 to the
+  default then so that future runs all use this setting"): `docs/training.md` section 4.3, "The training's world". Asked
+  whether that covered the goals by lane: "That was a change you proposed that we didn't test yet? No we don't do that for
+  now". Not built.
+  Checked in job 15246 (`rtx-01`, the clone's ea1f2cc with the change as a patch): no warnings, 111 of the 112 tests passed
+  and one skipped there (`eval_python_tests`, run on the dev PC: 361 passed, 3 skipped); three epochs that name no setting
+  record 11, 3 and 0.75 for the three `env` keys; `k_0151_1000`, whose settings lack them, drives the same 250 self-play
+  episodes in the program of before and the new one.

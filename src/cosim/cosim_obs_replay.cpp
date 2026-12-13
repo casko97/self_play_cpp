@@ -183,6 +183,7 @@ std::expected<std::string, std::string> cosim_obs_replay_write(const CosimObsRep
                                                                const std::string &stem, bool render_html,
                                                                const std::vector<std::array<float, 5>> *ghost,
                                                                int part) {
+    if (replay.env.frame_count < 1) return std::unexpected(std::format("{}: a replay without frames", stem));
     EvalReplayPolicy policy = replay.policy;
     policy.agent_count = 1;
     policy.raw_action_width = 2;

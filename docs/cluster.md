@@ -16,6 +16,9 @@ that number:
   `experiments/`, which came from the folder before it (copied by jobs 12321 and 12322 and compared file by file, the
   key moved by the user; most of `experiments/` was deleted afterwards, section 9.4). Nodes `rtx-00` to
   `rtx-07`: `rtx-01` and `rtx-06` have 7 GPUs and are for development, the others have 8.
+  `rtx-03` has a faulty PCIe connection and crashes about once a week (user, 2026-12-13). That day it took `k_0165_1000`'s first
+  job, 15176, with it: CUDA error 999, one GPU of eight gone, the node out of service for hours. `--exclude=rtx-03` keeps a full
+  run off it.
 - Partitions: `dev` allows this account 32 GPUs and 1,920 CPUs, shared with the user's own jobs; four 8-GPU jobs of
   480 CPUs fill it, and one more job of any size then waits (`QOSMaxCpuPerUserLimit`). `low` has no such limit and is
   preempted and requeued by any `dev` job.
@@ -216,7 +219,12 @@ approval of exactly this:
   `car_options_eval.files.sha256`; the scripts beside them), behind check jobs on `rtx-01` (build, suite, three epochs of each
   run's settings); and
   their evaluations: AlpaSim, longest6 v2 and Town13, reporting, and for `k_0166_1000` and `k_0168_1000` AlpaSim without the
-  correction of the commands too, without a report. The job numbers are in `docs/history/vehicle_dynamics.md`;
+  correction of the commands too, without a report. All ran on 2026-12-13, used up. The job numbers are in
+  `docs/history/vehicle_dynamics.md`;
+- (user, 2026-12-14: "Ok make 168 the default + 163. Afterwards queue a new run since this is a new total setting so we need another
+  training.") the full run `k_0169_2000`: the defaults since that day with no setting named, seed 2000, 7 ranks in `dev` on any node
+  but `rtx-03`, from the scratch tree `experiments/scratch/trees/default_168`, behind its check job on `rtx-01`, and its evaluations,
+  all reporting. Jobs 15248 (check), 15249 (run), 15250 to 15252 (longest6 v2, Town13, AlpaSim);
 - requests to the wandb server that create or update this trainer's runs in the projects `self_play_cpp` and
   `self_play_cpp_scratch` of the team `bern_jaeger-ke-sai`. No model upload, no deletion, no other project.
 

@@ -54,6 +54,11 @@ constexpr const char *REFERENCE_OVERRIDES[] = {
     "policy.backbone_activation=gelu", "policy.fp32_heads=true",         "train.tf32=false",
     "extensions.encoder_norm=layer_norm", "extensions.shared_network=false", "extensions.fp8_emulation=disabled",
     "extensions.fp8_kernels=emulated", "extensions.log_replay=false", "extensions.red_light_rule=lines",
+    "env.brake_limit_random_max_mps2=null", "env.accel_scale_random_max=null", "env.wreck_clear_share=0",
+    "env.steer_limit_random_max_rad=null", "env.lateral_limit_random_max_mps2=null", "env.swerve_jerk_mps3=null",
+    "env.grip_circle=false", "env.rear_axle_random_max_ratio=null", "env.understeer_random_max_s2pm2=null",
+    "env.steer_lag_random_max_s=null", "env.accel_lag_random_max_s=null", "env.steer_offset_random_max_rad=null",
+    "env.obs_measured_motion=false",
 };
 
 // The store of the tests above the simulator: four NuRec scenes (dataset nurec) and two synthetic scenarios

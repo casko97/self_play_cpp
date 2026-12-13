@@ -25,7 +25,7 @@ namespace spc {
 // The egodriver gRPC server in this process (EgodriverServer): listens on localhost, a free port.
 class AlpasimDriverServer {
   public:
-    // max_concurrent_rollouts: the sessions served at once (the batch size); the server gets 2 x that + 2 threads.
+    // max_concurrent_rollouts: the sessions served at once (the batch size); the server gets 8 x that + 4 threads at most.
     static std::expected<std::unique_ptr<AlpasimDriverServer>, std::string> start(AlpasimService &service,
                                                                                 int max_concurrent_rollouts);
     ~AlpasimDriverServer();

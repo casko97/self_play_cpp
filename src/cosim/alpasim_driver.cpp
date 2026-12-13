@@ -598,7 +598,7 @@ std::expected<AlpasimCommand, std::string> AlpasimDriver::step(const AlpasimTick
 std::expected<std::string, std::string> AlpasimDriver::close() {
     if (closed_) return std::string();
     std::string written_path;
-    if (obs_replay_) {
+    if (obs_replay_ && obs_replay_->env.frame_count > 0) {  // none: the session ended before its first drive
         const std::vector<std::array<float, 5>> ghost = alpasim_logged_ego_boxes(
             bin_.agents[0], *row_.rig_t0_us, row_.dt, ego_length_, ego_width_, capture_times_us_);
         const std::string stem = (fs::path(settings_.obs_replay_dir) / row_.scene_id).string();

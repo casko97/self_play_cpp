@@ -998,7 +998,7 @@ def test_a_reverse_setting_that_is_neither_0_nor_1_is_refused(carla_v2_job):
 @pytest.mark.parametrize(
     "setting, reaches_server, tag",
     [
-        (None, "<unset>", None),  # no default: the reference's 5 m/s^2, as every result so far
+        (None, "<unset>", None),  # this run has no limit in its settings: the reference's 5 m/s^2
         ("", "", None),  # empty text is unset
         ("7", "7", "_brake7_"),
         ("7.5", "7.5", "_brake7.5_"),
@@ -1026,6 +1026,78 @@ def test_a_braking_limit_reaches_the_server_and_names_the_results_folder(
     assert calls
     for call in calls:
         assert call_fields(call)["brake"] == reaches_server, call
+
+
+@pytest.mark.parametrize("benchmark, folder", [("town13_val", "carla_town13_val"), ("longest6", "carla_longest6_v2")])
+@pytest.mark.parametrize(
+    "trained, setting, reaches_server, tag",
+    [
+        ("11.0", None, "7", "_brake7_"),  # the trainer's default since 2026-12-13
+        ("7.0", None, "7", "_brake7_"),
+        ("11.0", "6", "6", "_brake6_"),  # the caller's value wins
+        ("11.0", "", "", None),  # empty text: the reference's 5 m/s^2
+        ("6.5", None, "<unset>", None),  # trained below 7: the server would refuse it
+        ("null", None, "<unset>", None),  # a run from before the key was the default, or without it
+    ],
+)
+def test_a_run_trained_with_a_braking_limit_is_told_the_carla_cars(
+    carla_v2_job, benchmark, folder, trained, setting, reaches_server, tag
+):
+    """A run whose settings have env.brake_limit_random_max_mps2 of 7 or more is told 7 m/s^2, what CARLA 0.9.15's cars
+    brake at, unless the caller names another limit."""
+    (carla_v2_job["run_dir"] / "config_full.yaml").write_text(
+        f"env:\n  num_agents: 1024\n  brake_limit_random_max_mps2: {trained}\n  accel_scale_random_max: 3.0\n"
+    )
+    settings = {} if setting is None else {"COSIM_BRAKE_LIMIT_MPS2": setting}
+    res = run_v2(carla_v2_job, BENCHMARK=benchmark, SEEDS="0", **settings)
+    assert res.returncode == 0, res.stdout + res.stderr
+    out_dirs = list((carla_v2_job["run_dir"] / "eval").glob(f"{folder}_*_8888"))
+    assert len(out_dirs) == 1
+    assert (tag in out_dirs[0].name) if tag else ("_brake" not in out_dirs[0].name)
+    told = reaches_server if tag else ""
+    assert f"brake_limit_mps2 {told}" in (out_dirs[0] / "run_info.txt").read_text().splitlines()
+    calls = carla_v2_job["evaluator_calls"].read_text().splitlines()
+    assert calls and all(call_fields(call)["brake"] == reaches_server for call in calls), calls
+
+
+@pytest.mark.parametrize("benchmark, folder", [("town13_val", "carla_town13_val"), ("longest6", "carla_longest6_v2")])
+@pytest.mark.parametrize(
+    "trained, settings, reaches_server, tag",
+    [
+        # the trainer's defaults since 2026-12-14
+        (("11.0", "0.85", "8.0"), {}, ("7", "0.83", "7"), "_brake7_steer0.83_lateral7_"),
+        (("11.0", "0.83", "7.0"), {}, ("7", "0.83", "7"), "_brake7_steer0.83_lateral7_"),
+        # the caller's values win, also the empty text: the reference's limit
+        (("11.0", "0.85", "8.0"), {"COSIM_STEER_LIMIT_RAD": "0.7"}, ("7", "0.7", "7"), "_brake7_steer0.7_lateral7_"),
+        (("11.0", "0.85", "8.0"), {"COSIM_LATERAL_LIMIT_MPS2": ""}, ("7", "0.83", ""), "_brake7_steer0.83_2"),
+        # trained below what the car can do: the server would refuse it; without a key there is no input for it
+        (("11.0", "0.8", "6.5"), {}, ("7", "<unset>", "<unset>"), "_brake7_2"),
+        (("11.0", "null", "null"), {}, ("7", "<unset>", "<unset>"), "_brake7_2"),
+        (("null", "null", "null"), {}, ("<unset>", "<unset>", "<unset>"), None),
+    ],
+)
+def test_a_run_trained_with_the_cars_limits_is_told_the_carla_cars(
+    carla_v2_job, benchmark, folder, trained, settings, reaches_server, tag
+):
+    """A run whose settings draw the steering and the lateral limit up to 0.83 rad and 7 m/s^2 or beyond is told these, what
+    the leaderboards' car can do, unless the caller names others; as the braking limit (the test above)."""
+    (carla_v2_job["run_dir"] / "config_full.yaml").write_text(
+        f"env:\n  num_agents: 1024\n  brake_limit_random_max_mps2: {trained[0]}\n  accel_scale_random_max: 3.0\n"
+        f"  steer_limit_random_max_rad: {trained[1]}\n  lateral_limit_random_max_mps2: {trained[2]}\n"
+    )
+    res = run_v2(carla_v2_job, BENCHMARK=benchmark, SEEDS="0", **settings)
+    assert res.returncode == 0, res.stdout + res.stderr
+    out_dirs = list((carla_v2_job["run_dir"] / "eval").glob(f"{folder}_*_8888"))
+    assert len(out_dirs) == 1
+    assert (tag in out_dirs[0].name) if tag else not any(t in out_dirs[0].name for t in ("_brake", "_steer", "_lateral"))
+    told = ["" if value == "<unset>" else value for value in reaches_server]
+    run_info = (out_dirs[0] / "run_info.txt").read_text().splitlines()
+    for line in (f"brake_limit_mps2 {told[0]}", f"steer_limit_rad {told[1]}", f"lateral_limit_mps2 {told[2]}"):
+        assert line in run_info
+    calls = carla_v2_job["evaluator_calls"].read_text().splitlines()
+    assert calls
+    for call in calls:
+        assert tuple(call_fields(call)[name] for name in ("brake", "steer", "lateral")) == reaches_server, call
 
 
 @pytest.mark.parametrize("benchmark, folder", [("town13_val", "carla_town13_val"), ("longest6", "carla_longest6_v2")])

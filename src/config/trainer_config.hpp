@@ -6,8 +6,9 @@
 // trainer's best configuration, the one of run k_0109_3000 (AGENTS.md section 4.3): ReLU trunk, RMSNorm encoders, bf16
 // heads, one shared network, native FP8 and Muon; since 2026-12-04 with 300 B samples instead of 1 T, run
 // k_0117_3000's; since 2026-12-07 with log replay on the nuPlan train split and red lights counted by lane, run
-// k_0127_1000's (the user: "make k_0127_1000 the new default values"). config_set_reference_design() gives the
-// reference's model and config_set_reference_data() its training data; the reference's recipe also needs
+// k_0127_1000's (the user: "make k_0127_1000 the new default values"); since 2026-12-13 with run k_0163_1000's cars and
+// wrecks, since 2026-12-14 also with the car of run k_0168_1000 (config_default_env). config_set_reference_design() gives
+// the reference's model and config_set_reference_data() its training data and world; the reference's recipe also needs
 // train.total_timesteps=1000000000000. The golden files of tests/golden/config pin every default.
 //
 // Parameters the reference has but this trainer cannot honour are still declared, so reference config files load;
@@ -474,6 +475,35 @@ struct RuntimeConfig {
     [[=cfg::nonnegative]] int profile_interval_epochs = 0;
 };
 
+// The env section's defaults of a training. The simulator's own (sim/sim_env_config.h) stay the reference's, which its
+// tests compare with bit for bit; a training differs from them in thirteen keys:
+// - three since 2026-12-13, run k_0163_1000's (the user: "add the 163 to the default then so that future runs all use this
+//   setting"): every agent's strongest braking is drawn up to 11 m/s^2 and shown to the policy (k_0161_1000), C_acc is
+//   drawn up to 3.0, 7.5 m/s^2 (k_0162_1000), and three in four wrecks leave once another agent has waited for them;
+// - the ten car's options since 2026-12-14, run k_0168_1000's (the user: "Ok make 168 the default + 163"; sim/README.md, "The
+//   car's options"): the largest steering angle and lateral acceleration are drawn and shown, four more actions swerve
+//   (16 logits), braking and cornering share the grip, the car turns about its rear axle, understeers, answers late and
+//   now and then steers off by itself, all hidden, and the policy sees the car's measured motion.
+// config_set_reference_data() sets them back, and a run's saved settings without one of them read as the reference's
+// (config_load_run_settings).
+inline SimEnvConfig config_default_env() {
+    SimEnvConfig env;
+    env.brake_limit_random_max_mps2 = {true, 11.0};
+    env.accel_scale_random_max = {true, 3.0};
+    env.wreck_clear_share = 0.75;
+    env.steer_limit_random_max_rad = {true, 0.85};
+    env.lateral_limit_random_max_mps2 = {true, 8.0};
+    env.swerve_jerk_mps3 = {true, 15.0};
+    env.grip_circle = true;
+    env.rear_axle_random_max_ratio = {true, 0.34};
+    env.understeer_random_max_s2pm2 = {true, 0.002};
+    env.steer_lag_random_max_s = {true, 0.3};
+    env.accel_lag_random_max_s = {true, 0.3};
+    env.steer_offset_random_max_rad = {true, 0.07};
+    env.obs_measured_motion = true;
+    return env;
+}
+
 struct TrainerConfig {
     // Policy weights (safetensors) to start from; null initialises a new policy.
     std::optional<std::string> load_model_path;
@@ -489,7 +519,7 @@ struct TrainerConfig {
     std::optional<std::string> tag;
     PolicyName policy_name = PolicyName::Drive;
     VecConfig vec;
-    SimEnvConfig env;
+    SimEnvConfig env = config_default_env();
     PolicyConfig policy;
     TrainConfig train;
     ExtensionConfig extensions;
@@ -516,9 +546,10 @@ ConfigResult config_apply_override(TrainerConfig &config, std::string_view assig
 // extensions.fp8_kernels=emulated). The optimizer stays Muon: AdamW for every parameter is no longer a setting.
 void config_set_reference_design(TrainerConfig &config);
 
-// Sets the training data to the reference's, which the defaults are not since 2026-12-07: self-play only
-// (extensions.log_replay=false) with the reference's red-light check (extensions.red_light_rule=lines). The other
-// log-replay settings stay as they are; without log replay they are not read.
+// Sets the training data and world to the reference's, which the defaults are not since 2026-12-07: self-play only
+// (extensions.log_replay=false) with the reference's red-light check (extensions.red_light_rule=lines), its cars and its
+// wrecks, which stay (the thirteen env keys of config_default_env: null, false and 0). The other log-replay settings stay
+// as they are; without log replay they are not read.
 void config_set_reference_data(TrainerConfig &config);
 
 // The settings of a finished run, for the programs that evaluate its models (spc_eval, the co-simulations' policy
@@ -526,7 +557,8 @@ void config_set_reference_data(TrainerConfig &config);
 // A key the file does not hold takes the value of the behaviour before the key existed where that is not the default,
 // so that every file reads as what its run trained: a file lacks the keys that did not exist when it was written (the
 // reference's config.yaml lacks all of `extensions`; run 1's config_full.yaml has no `extensions` design keys either).
-// Those keys are the design's and the training data's (config_set_reference_design, config_set_reference_data),
+// Those keys are the design's and the training data's and world's (config_set_reference_design,
+// config_set_reference_data: the runs before k_0161_1000 have none of the thirteen env keys of config_default_env),
 // extensions.log_replay_retire_at_route_end (false before 2026-12-05, as k_0123_1000 trained),
 // extensions.log_replay_min_goal_spacing and _max_goal_spacing (null, env's, before 2026-12-06) and
 // extensions.log_replay_valid_starts_only and _truncate_at_route_end (false before 2026-12-07) and

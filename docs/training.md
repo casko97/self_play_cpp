@@ -11,7 +11,9 @@ that number:
 
 ### 4.1 Model and algorithm
 
-- **Observation row:** 824 floats per agent: ego 11, context 27, partners 20 x 11, lanes 35 x 10, boundaries 30 x 6,
+- **Observation row:** 830 floats per agent by default since 2026-12-14 (825 the day before, 824 in the reference): ego 14 (the
+  reference's 11 and the car's measured motion, section 4.2), context 30 (the reference's 27 and the agent's own braking,
+  steering and lateral limit), partners 20 x 11, lanes 35 x 10, boundaries 30 x 6,
   traffic controls 4 x 8, valid counts 4. Real rows are almost full (lanes 34.8 of 35, boundaries 30.0 of 30, partners
   17.1 of 20, traffic controls 3.5 of 4), so skipping empty slots gains nothing.
 - **Policy (reference design):** six encoders (Linear, LayerNorm, ReLU, Linear; widths ego 128, partner 256, lane 256,
@@ -21,7 +23,8 @@ that number:
   forward and 68.77 M forward plus backward with every slot valid, as section 5 counts them (the reference's own
   count has 112.15 M).
 - **Policy (the defaults since 2026-12-01, section 4.3):** the reference design with a ReLU trunk, RMSNorm encoders,
-  bf16 heads and one backbone for actor and critic, 4,070,925 parameters, 19.36 M matmul FLOPs per transition
+  bf16 heads and one backbone for actor and critic, 4,070,925 parameters (4,072,721 with the six inputs and the four
+  swerves, 16 logits, of the defaults since 2026-12-14), 19.36 M matmul FLOPs per transition
   forward and 35.97 M forward plus backward (57.66 M in the reference's count); the backbone's products run on FP8
   operands (section 4.2).
 - **PPO:** GAE (gamma 0.999, lambda 0.95), an advantage filter that keeps `|advantage| >= 0.01 x` an EMA of the batch
@@ -79,8 +82,8 @@ step that reaches an episode's time limit is a terminal) and `extensions.log_rep
 route ends where the human's log does). A training that names one of them is refused with a note, and `k_0153_1000`'s
 settings still load (`REMOVED_SETTINGS`, `src/config/README.md`).
 
-`env.brake_limit_random_max_mps2=<m/s²>` (ours; user, 2026-12-11; default null, the reference's fixed 5 m/s² for every
-agent; `sim/README.md`, "The braking limit per agent") draws each agent's strongest braking per episode from U(5, the value)
+`env.brake_limit_random_max_mps2=<m/s²>` (ours; user, 2026-12-11; 11 by default since 2026-12-13, section 4.3; null is the
+reference's fixed 5 m/s² for every agent; `sim/README.md`, "The braking limit per agent") draws each agent's strongest braking per episode from U(5, the value)
 and shows the policy its own in one more input (825 floats per row, a context encoder of 28 inputs, so another model: its
 files load in the evaluations, which read the key from the run's `config_full.yaml`, and no earlier model continues with
 it). Jerk, comfort thresholds and the positive cap are unchanged. In the evaluations every agent's limit is 5 unless a
@@ -88,7 +91,8 @@ co-simulation names its car's: the CARLA server's `COSIM_BRAKE_LIMIT_MPS2` (`eva
 7 for CARLA 0.9.15's cars (`eval/cosim/README.md`, "What CARLA 0.9.15's vehicles brake at full pedal"). Why: the cars of
 Town13's HardBreakRoute stop harder than any car of the training (section 12). Its full run is `k_0161_1000`.
 
-`env.accel_scale_random_max=<C_acc>` (ours; user, 2026-12-11; default null, the reference's draw of C_acc from 0.666 to 1.5;
+`env.accel_scale_random_max=<C_acc>` (ours; user, 2026-12-11; 3.0 by default since 2026-12-13, section 4.3; null is the
+reference's draw of C_acc from 0.666 to 1.5;
 `sim/README.md`, "The range of the acceleration limit") moves the top of C_acc, the factor on the positive acceleration cap
 of 2.5 m/s² that every agent draws and is shown: the upper half of the draw is U(1, the value) instead of U(1, 1.5), and the
 column is scaled over [0.666, the value], so it is another model (the same inputs, another scale). Jerk, comfort thresholds and
@@ -97,35 +101,43 @@ the braking limit are unchanged. In the evaluations C_acc is 1 unless a co-simul
 0.9.15's vehicles accelerate at full throttle"). Why: at C_acc 1.5 the strongest request still gives the CARLA ego only 0.73
 to 0.86 throttle from 2.6 to 17 m/s. Its full run is `k_0162_1000` (3.0 on `k_0161_1000`'s settings): as good as
 `k_0161_1000` (`docs/results.md`), but told 6.1 m/s² on CARLA it accelerates less than told 2.5, as `k_0161_1000` does
-told 3.75 (`eval/cosim/README.md`, "A higher cap makes the car slower"). The default stays null.
+told 3.75 (`eval/cosim/README.md`, "A higher cap makes the car slower").
 
 The car's options (ours; user, 2026-12-13, to the plan of the vehicle dynamics report: "Ok implement it and execute the plan
-doing the 4 ablations individually and a 5th one combining all"; all off by default; `sim/README.md`, "The car's options") make the
-training car more like the evaluations' cars. Four groups, each a full run on `k_0162_1000`'s settings, and all of them in
-`k_0168_1000`:
+doing the 4 ablations individually and a 5th one combining all"; all on by default since 2026-12-14, section 4.3;
+`sim/README.md`, "The car's options") make the training car more like the evaluations' cars. Four groups, each a full run on
+`k_0162_1000`'s settings, and all of them in `k_0168_1000`:
 - `env.rear_axle_random_max_ratio=0.34`: the car turns about its rear axle, 0.25 to 0.34 of its length behind the box centre,
   hidden (`k_0164_1000`). Why: five tight right turns of `k_0151_1000` touch the road edge with AlpaSim's car and pass with ours.
 - `env.steer_limit_random_max_rad=0.85`: its largest steering angle is drawn from 0.5 rad up to that, instead of 0.55, and told in
   one more input (`k_0165_1000`). Why: on Town13 `k_0162_1000` is at the limit in 10 % of the ticks in tight turns.
 - `env.understeer_random_max_s2pm2=0.002 env.steer_lag_random_max_s=0.3 env.accel_lag_random_max_s=0.3
-  env.steer_offset_random_max_rad=0.07 env.obs_measured_motion=true`: the car turns less the faster it drives, answers late and
-  now and then steers off by itself, hidden, and the policy sees its real yaw rate and accelerations beside its commands,
-  three more inputs (`k_0166_1000`). Why: on AlpaSim this mismatch costs 13 of 400 scenes unless our driver cancels it with
-  AlpaSim's own parameters; the run succeeds if its score without that correction reaches the score with it.
+  env.steer_offset_random_max_rad=0.07 env.obs_measured_motion=true`: the car turns less the faster it drives, answers late
+  and now and then steers off by itself, hidden, and the policy sees its real yaw rate and accelerations beside its commands,
+  three more inputs (`k_0166_1000`). Why: this mismatch costs 13 of 400 scenes in our stand-in for AlpaSim and 0.008 to 0.019
+  of the score in AlpaSim itself unless our driver cancels it with AlpaSim's own parameters; the run succeeds if its score
+  without that correction reaches the score with it.
 - `env.lateral_limit_random_max_mps2=8.0 env.swerve_jerk_mps3=15.0 env.grip_circle=true`: the largest lateral acceleration is
   drawn from 4 m/s² up to that and told, four more actions swerve with 15 m/s³ (16 logits), and braking and cornering share the
   grip that the told braking limit stands for (`k_0167_1000`). Why: a dodge of 2 m takes 1.3 s with the reference's 4 m/s³ and
   4 m/s², 0.8 s with these.
+What came of them (`docs/history/vehicle_dynamics.md`, "What came of the five runs"; one seed each): no group moves a benchmark's
+score by more than two trainings differ anyway. The user made all of them, `k_0168_1000`'s car, defaults (section 4.3). The hidden
+answer has the clearest effect: nuPlan's comfort +2.4 and +2.6 points, 1.6 less progress, and AlpaSim without the correction
+0.9423 against 0.9468 with it. The rear axle passes the five tight turns and has 33 km per at-fault incident on AlpaSim, the runs
+without it 13. On Town13 a car with the wider limits corners above 5 m/s² for about a second an hour.
 With a told limit the model has another input, so it is another model: its files load in the evaluations, which read the keys from
 the run's `config_full.yaml`. What each co-simulation tells such a run of its car is in `src/cosim/README.md`.
 
-`env.wreck_clear_share=<share>` (ours; user, 2026-12-13; default 0, the reference; `sim/README.md`, "Wrecks that are cleared")
+`env.wreck_clear_share=<share>` (ours; user, 2026-12-13; 0.75 by default since that day, section 4.3; 0 is the reference;
+`sim/README.md`, "Wrecks that are cleared")
 takes this share of self-play's wrecks off the road once another agent has waited for them: U(3, 20) s in all, slower than 1
 m/s, the wreck ahead within 10 m. A wreck is an agent that an infraction stopped; without the option it stands to the episode's
 end, so in training nearly every vehicle that has stood for long never moves again (93 % at 20 s). It changes the world
 alone: the same model, observation and rewards, and no evaluation. Why: on Town13 the ego leaves its route where a vehicle
 stands in its turn, which holds 55 % of the route that is not driven (`docs/history/town13_val.md`, "Blocked turns"). Its full
-run is `k_0163_1000` (0.75 on `k_0162_1000`'s settings).
+run is `k_0163_1000` (0.75 on `k_0162_1000`'s settings): Town13 56.0 % route completion and NDS 16.26 against 44.0 % and 10.05,
+longest6 v2, nuPlan and self-play as good, AlpaSim 0.9369 against 0.9629 (`docs/results.md`); one seed.
 
 `env.human_pose_reward=<per second>` (ours; user, 2026-12-09; default 0, off; `sim/README.md`, "The human's pose in log
 replay") pays a log-replay ego for being where the human of its log is at the same step: the rate at the logged pose,
@@ -265,7 +277,7 @@ trains on, the log-replay workers' as much as self-play's (since 2026-12-09, use
 timesteps to 375B?", section 11): 300 B self-play steps and, at the default ratio of one replay worker beside four
 self-play workers, 75 B replay steps. It is the last step a run logs. Until that day the budget counted self-play
 steps alone and was 300 B, which with log replay was the same training: the same 2,236 epochs on 8 GPUs and the same
-schedules, so the defaults still train run `k_0151_1000`'s configuration. What follows from the count:
+schedules. What follows from the count:
 - A run with log replay from before that day that sections 1 and 12 call 100 B or 300 B named
   self-play steps; the same run is `train.total_timesteps=125000000000` or `375000000000` now.
 - Without log replay every row is self-play's: `extensions.log_replay=false` with the default budget trains 375 B of
@@ -286,9 +298,9 @@ before 2026-12-09 holds it in self-play steps, and one that is not finished is r
 128 so it can become the new default", section 11; earlier that day `k_0127_1000`'s): log replay of the nuPlan train split
 (90 %) and NuRec's train scenes (10 %) beside self-play (75 B replay steps beside the 300 B of self-play: the 375 B
 of `train.total_timesteps`), and red lights
-counted by lane; since 2026-12-08 with a replay ego whose top speed covers its log, which makes them run `k_0151_1000`'s
-(section 11). `config_set_reference_data` sets the first and the last back, which
-makes it self-play as the reference trains it:
+counted by lane; since 2026-12-08 with a replay ego whose top speed covers its log, which made them run `k_0151_1000`'s
+(section 11). `config_set_reference_data` sets the first and the last back, and the thirteen settings of the training's world
+below, which makes it self-play as the reference trains it:
 
 | Default here | The reference's value | What differs |
 |---|---|---|
@@ -300,6 +312,31 @@ makes it self-play as the reference trains it:
 | `extensions.log_replay_top_speed_covers_log=true` | `false` (the reference draws the replay ego's top speed like a self-play agent's) | the replay ego's top speed is at least 1.1 times its log's fastest speed, so its first step no longer brakes it in front of recorded cars (`sim/README.md`, "`top_speed_covers_log`"; `docs/history/log_replay.md`, "The slow car on the highway") |
 | `extensions.red_light_rule=lanes` | `lines` | which red lights count, in self-play and replay (`sim/README.md`, "Red lights by lane"); on the CARLA maps nearly as `lines`, in the nuPlan scenes only the lights of the ego's own way (0.9 % of the logged drivers violate one, by line 17 %); the evaluations keep the reference's check |
 
+**The training's world.** Since 2026-12-13 the defaults have run `k_0163_1000`'s configuration (user: "ok add the 163 to the
+default then so that future runs all use this setting", section 11), which is `k_0151_1000`'s with three settings of the `env`
+section (section 4.2), and since 2026-12-14 the car of run `k_0168_1000` too (user: "Ok make 168 the default + 163"), the ten keys of
+the car's options. No run before `k_0169_2000` has trained both. They are the trainer's defaults (`config_default_env`,
+`src/config/trainer_config.hpp`); the simulator's own (`sim/sim_env_config.h`) stay the reference's, which its exactness tests
+compare with:
+
+| Default here | The reference's value | What differs |
+|---|---|---|
+| `env.brake_limit_random_max_mps2=11` | `null`: 5 m/s² for every agent, not told | each agent's strongest braking is drawn from 5 to 11 m/s² and is one more input of the policy, so another model (run `k_0161_1000`); the CARLA jobs tell such a run its car's 7 m/s² (`eval/README.md`) |
+| `env.accel_scale_random_max=3.0` | `null`: C_acc up to 1.5, 3.75 m/s² | cars that accelerate at up to 7.5 m/s² (run `k_0162_1000`) |
+| `env.wreck_clear_share=0.75` | `0`: a wreck stands to the episode's end | three in four wrecks leave once another agent has waited for them (run `k_0163_1000`) |
+| `env.steer_limit_random_max_rad=0.85`, `env.lateral_limit_random_max_mps2=8` | `null`: 0.55 rad and 4 m/s² for every agent, not told | each agent's largest steering angle (0.5 to 0.85 rad) and lateral acceleration (4 to 8 m/s²) are drawn and are two more inputs; the CARLA jobs tell such a run its car's 0.83 and 7 (`eval/README.md`) |
+| `env.swerve_jerk_mps3=15`, `env.grip_circle=true` | `null`, `false` | four more actions swerve with 15 m/s³, 16 logits in place of 12; braking and cornering share the grip that the told braking limit stands for |
+| `env.rear_axle_random_max_ratio=0.34` | `null`: the car turns about its box centre | it turns about its rear axle, 0.25 to 0.34 of its length behind the centre, hidden |
+| `env.understeer_random_max_s2pm2=0.002`, `env.steer_lag_random_max_s=0.3`, `env.accel_lag_random_max_s=0.3`, `env.steer_offset_random_max_rad=0.07` | `null`: the car does at once and exactly what it is told | it turns less the faster it drives, answers up to 0.3 s late and now and then steers off by itself, hidden |
+| `env.obs_measured_motion=true` | `false` | the policy sees its real yaw rate and accelerations beside its commands, three more inputs |
+
+- `k_0168_1000` (the car's options without the wreck rule) against `k_0162_1000` (neither), seven GPUs, seed 1000: nuPlan 0.9336
+  and 0.9174 (0.9300 and 0.9180), AlpaSim 0.9613 and 27.4 km per at-fault incident (0.9629 and 11.8), longest6 v2 65.23 (67.43),
+  Town13 45.5 % and an NDS of 12.19 (44.0 %, 10.05), self-play 51,201 km per infraction (71,492): the extra ones leave the road.
+- `k_0163_1000` against `k_0151_1000`, both on seven GPUs with seed 1000: nuPlan 0.9349 and 0.9273 (0.9382 and 0.9309),
+  self-play 61,712 km per infraction (104,181), AlpaSim 0.9369 (0.9338), longest6 v2 70.21 with the CARLA jobs' settings of
+  2026-12-12 (65.89 with the earlier ones), Town13 56.0 % route completion and an NDS of 16.26 (25.5 and 21.0 %, 7.07 and
+  6.94 with earlier settings). The steps between them one by one: `docs/results.md` section 1.2.
 - `k_0151_1000` against `k_0129_1000`, both on seven GPUs with seed 1000: nuPlan 0.9382 and 0.9309 (0.9352 and 0.9314), self-play
   104,181 km per infraction (88,970), longest6 v2 65.89 (62.64), AlpaSim with corrected steering 0.9338 (0.9183), its 77
   highway scenes 0.942 with 4 at 0 (0.824 and 11). One seed; at 100 B the same step had cost self-play and longest6

@@ -113,14 +113,14 @@ nothing of opengigaflow unless `REPORT=1` asks for the HTML report.
 
 ### What a run with the car's options is told
 
-A run trained with the keys of `sim/README.md`, "The car's options" (ours, 2026-12-13) is told the car of each simulator; nothing
+A run trained with the keys of `sim/README.md`, "The car's options" (ours, 2026-12-13; a training's defaults since 2026-12-14) is told the car of each simulator; nothing
 of this touches any other run. `cosim_*_env_setup`, the limits; `ShadowEgo::plant_state`, `NuplanPlanner::sync` and
 `AlpasimDriver::step`, the motion:
 
 | The run's key | CARLA | nuPlan | AlpaSim |
 |---|---|---|---|
-| `env.steer_limit_random_max_rad` | `COSIM_STEER_LIMIT_RAD`, else 0.55. Both leaderboards' Lincoln turn on 1 / 0.376 = 2.7 m: 0.83 rad of the jerk model's car of their length | its car steers by π / 3: the top of the trained range | the angle at which the jerk model's car of the scene's length turns as tightly as AlpaSim's at 0.667 rad, 0.66 to 0.71 |
-| `env.lateral_limit_random_max_mps2` | `COSIM_LATERAL_LIMIT_MPS2`, else 4 (what the Lincoln can do sideways was not measured) | 4 (its comfort bound is 4.89) | 4 |
+| `env.steer_limit_random_max_rad` | `COSIM_STEER_LIMIT_RAD`, else 0.55; the jobs set 0.83. Both leaderboards' Lincoln turn on 1 / 0.376 = 2.7 m: 0.83 rad of the jerk model's car of their length | its car steers by π / 3: the top of the trained range | the angle at which the jerk model's car of the scene's length turns as tightly as AlpaSim's at 0.667 rad, 0.66 to 0.71 |
+| `env.lateral_limit_random_max_mps2` | `COSIM_LATERAL_LIMIT_MPS2`, else 4; the jobs set 7 (what the Lincoln can do sideways was not measured) | 4 (its comfort bound is 4.89) | 4 |
 | `env.rear_axle_random_max_ratio` | the heading is CARLA's yaw, without the slip that other runs' is turned by, and the speed the one along it | as for every run: nuPlan's heading, the rear axle's speed | the speed along the heading, without the swing of the box centre |
 | `env.obs_measured_motion` | CARLA's yaw rate, and the change of the speed over the last 0.1 s | nuPlan's yaw rate and the acceleration behind its lag | AlpaSim's yaw rate, and the change of the speed since the last tick (at the takeover the motion of the past poses) |
 | `env.understeer_random_max_s2pm2` | the shadow env lets the policy ask for as much lateral acceleration as the key's most understeering car needs | the same | the same; `CORRECT_COMMANDS` as for any run |
@@ -305,10 +305,12 @@ starts AlpaSim's own wizard, which starts AlpaSim's services in containers and s
   action, one step, steering and acceleration read back from the observation and rescaled to AlpaSim's wheelbase;
   the observation replay with the logged ego as the ghost.
 - `alpasim_service.hpp`: the egodriver service without gRPC (alpasim-training's `EgodriverGrpcServicer`): sessions, the
-  step buffers, the records the evaluation keeps.
+  step buffers, the records the evaluation keeps. A session may end before its first drive: AlpaSim closes the session of a
+  rollout that fails on its scene's first frame and plays it again (its renderer does that now and then). It writes no replay.
 - `alpasim_grpc.hpp`: the gRPC server and the runtime client (`closed_loop_evaluation.py`): the runtime's scenes in its
   order, batches of the topology's capacity, failed rollouts recorded and scored 0, AlpaSim's own
-  `eval.aggregation.main` for the official score.
+  `eval.aggregation.main` for the official score. The server has up to 8 threads for each rollout of a batch: gRPC refuses a
+  call that finds no thread, and a rollout sends six at once.
 - `alpasim_eval.hpp`: `evaluation.yaml`, `failed_rollouts.json`, the official score, `results.txt`, the scene selection
   and the camera group, as the reference wrote them; and the group without a camera for AlpaSim's headless rollouts
   (`spc_alpasim cameras --headless 1`, the evaluation without the renderer: `eval/README.md`, "AlpaSim without its
@@ -359,7 +361,7 @@ scenes closed loop through a stand-in AlpaSim with the evaluation's settings and
 - **Bit for bit with the teacher:** with the reference's policy outputs in the network's place, per tick the steering
   angle and acceleration, the env action, every state, size and goal-window write into the shadow env, the slots, all
   600 observation rows, the time goals and the replay files (`test_alpasim_driver`), also through the service's calls
-  (`test_alpasim_service`). One scene has more actors than slots.
+  (`test_alpasim_service`), where 16 sessions at once give the commands they give alone. One scene has more actors than slots.
 - CPython's `math.hypot`, `math.dist` and numpy's `arange`, which the teacher's arithmetic relies on (libm's `hypot`
   differs in 0.5 % of cases), on 4,400 values of Python 3.12 (`test_alpasim_bridge`).
 - `results.txt` byte for byte as the reference job's snippet writes it, the official score's rounding, PyYAML's float

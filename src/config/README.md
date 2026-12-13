@@ -12,9 +12,12 @@ reference's default, except the design: since 2026-12-01 the defaults are this t
 `docs/training.md` section 4.3), and `config_set_reference_design` sets the seven settings that differ back to the reference's
 values; the sample budget: `train.total_timesteps` is 375 B since 2026-12-09, every row counted (300 B self-play
 steps, run `k_0117_3000`'s budget and the default since 2026-12-04, and the 75 B replay rows of the default log
-replay), the reference's 1 T, which `config_set_reference_design` leaves alone; and the training data: since 2026-12-07 run `k_0129_1000`'s log
-replay and red-light rule (below), which `config_set_reference_data` sets back to the reference's (`log_replay=false`,
-`red_light_rule=lines`). The golden files of `tests/golden/config/` pin every default. Parameters that exist only here
+replay), the reference's 1 T, which `config_set_reference_design` leaves alone; and the training data and world: since 2026-12-07 run
+`k_0129_1000`'s log replay and red-light rule (below), since 2026-12-13 run `k_0163_1000`'s cars and wrecks and since 2026-12-14
+run `k_0168_1000`'s car (`config_default_env`: `env.brake_limit_random_max_mps2=11`, `env.accel_scale_random_max=3.0`,
+`env.wreck_clear_share=0.75` and the ten keys of the car's options, below; `SimEnvConfig` by itself keeps the reference's, which
+the simulator's tests start from). `config_set_reference_data` sets all fifteen back to the reference's (`log_replay=false`,
+`red_light_rule=lines`, the `env` keys to `null`, `false` and `0`). The golden files of `tests/golden/config/` pin every default. Parameters that exist only here
 go into one of this trainer's own two sections: `RuntimeConfig` (`runtime`) when they change speed or memory and never
 what is trained, `ExtensionConfig` (`extensions`) when they change the model (`extensions.encoder_norm` and
 `extensions.shared_network`) or what the training computes (`extensions.fp8_emulation`,
@@ -61,25 +64,26 @@ lies within the agent's footprint), `lanes` the same footprint test with a light
 a way that was red (`sim/README.md`, "Red lights by lane", also for the two earlier versions that `k_0126_3000`,
 `k_0127_1000` and `k_0128_1000` trained with). The evaluations keep the reference's.
 
-`env.brake_limit_random_max_mps2` (null, the reference; 2026-12-11) draws each agent's strongest braking from U(5, the
+`env.brake_limit_random_max_mps2` (11 since 2026-12-13; null, the reference; 2026-12-11) draws each agent's strongest braking from U(5, the
 value) m/s² and shows the policy its own in one more input column (`sim/README.md`, "The braking limit per agent"); a value
 must be above 5 and at most 20 (the env section's checks, `env_config_error` in `src/env/env_config.cpp`, which the
 trainer runs at its start, not `config_validate`; and the simulator's own). A run's evaluations read the key from its
 `config_full.yaml`; a file without it reads as null.
 
-`env.accel_scale_random_max` (null, the reference; 2026-12-11) is the top of C_acc's draw, the factor on the positive
+`env.accel_scale_random_max` (3.0 since 2026-12-13; null, the reference; 2026-12-11) is the top of C_acc's draw, the factor on the positive
 acceleration cap of 2.5 m/s², instead of 1.5, and of the range its observation column is scaled over (`sim/README.md`, "The
 range of the acceleration limit"); a value must be above 1.5 and at most 4, checked in the same two places
 (`tests/env/test_env_config.cpp`). A file without it reads as null.
 
-The ten keys of the car's options (null or false, the reference; 2026-12-13; `sim/README.md`, "The car's options"):
-`env.steer_limit_random_max_rad` (above 0.55, at most 1.2), `env.lateral_limit_random_max_mps2` (4 to 12),
-`env.swerve_jerk_mps3` (4 to 40; a policy with 16 logits), `env.grip_circle` (needs `env.brake_limit_random_max_mps2`),
-`env.rear_axle_random_max_ratio` (0.28 to 0.5), `env.understeer_random_max_s2pm2` (0 to 0.01), `env.steer_lag_random_max_s` and
-`env.accel_lag_random_max_s` (0 to 1), `env.steer_offset_random_max_rad` (0 to 0.3) and `env.obs_measured_motion`; the low end
-is excluded, checked in the same two places. A file without them reads as the reference's car.
+The ten keys of the car's options (2026-12-13, on by default since 2026-12-14; null or false, the reference; `sim/README.md`, "The
+car's options"), each with its default and its range: `env.steer_limit_random_max_rad` (0.85; above 0.55, at most 1.2),
+`env.lateral_limit_random_max_mps2` (8; 4 to 12), `env.swerve_jerk_mps3` (15; 4 to 40; a policy with 16 logits), `env.grip_circle`
+(true; needs `env.brake_limit_random_max_mps2`), `env.rear_axle_random_max_ratio` (0.34; 0.28 to 0.5),
+`env.understeer_random_max_s2pm2` (0.002; 0 to 0.01), `env.steer_lag_random_max_s` and `env.accel_lag_random_max_s` (0.3; 0 to 1),
+`env.steer_offset_random_max_rad` (0.07; 0 to 0.3) and `env.obs_measured_motion` (true); the low end is excluded, checked in the
+same two places. A file without them reads as the reference's car.
 
-`env.wreck_clear_share` (0, the reference; 2026-12-13) is the share of the wrecks, agents that an infraction stopped, that
+`env.wreck_clear_share` (0.75; 0, the reference; 2026-12-13) is the share of the wrecks, agents that an infraction stopped, that
 are taken off the road once another agent has waited for them (`sim/README.md`, "Wrecks that are cleared"); a value must be
 in [0, 1], checked in the same two places. Training's self-play alone reads it. A file without it reads as 0.
 

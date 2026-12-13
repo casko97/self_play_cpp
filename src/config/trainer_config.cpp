@@ -363,6 +363,20 @@ void config_set_reference_design(TrainerConfig &config) {
 void config_set_reference_data(TrainerConfig &config) {
     config.extensions.log_replay = false;
     config.extensions.red_light_rule = RedLightRule::lines;
+    const SimEnvConfig reference;
+    config.env.brake_limit_random_max_mps2 = reference.brake_limit_random_max_mps2;
+    config.env.accel_scale_random_max = reference.accel_scale_random_max;
+    config.env.wreck_clear_share = reference.wreck_clear_share;
+    config.env.steer_limit_random_max_rad = reference.steer_limit_random_max_rad;
+    config.env.lateral_limit_random_max_mps2 = reference.lateral_limit_random_max_mps2;
+    config.env.swerve_jerk_mps3 = reference.swerve_jerk_mps3;
+    config.env.grip_circle = reference.grip_circle;
+    config.env.rear_axle_random_max_ratio = reference.rear_axle_random_max_ratio;
+    config.env.understeer_random_max_s2pm2 = reference.understeer_random_max_s2pm2;
+    config.env.steer_lag_random_max_s = reference.steer_lag_random_max_s;
+    config.env.accel_lag_random_max_s = reference.accel_lag_random_max_s;
+    config.env.steer_offset_random_max_rad = reference.steer_offset_random_max_rad;
+    config.env.obs_measured_motion = reference.obs_measured_motion;
 }
 
 std::expected<RunSettings, std::string> config_load_run_settings(const std::string &run_dir) {

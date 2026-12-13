@@ -175,14 +175,31 @@ that number:
   C_steer, whose cars could not steer finely; the grip is the told braking limit and has no hidden draw; understeer is per metre
   of wheelbase, and the lateral limit and the comfort thresholds are the road's, so for an understeering car more of its command
   (the thresholds themselves stay, the item above). No tyre model is among them; the user asked why ("I do not see any plan
-  to use a tyre model in your plan even though it is so cheap. Why?"), and a sixth run with one is not decided.
+  to use a tyre model in your plan even though it is so cheap. Why?"), and a sixth run with one is not decided; the agent
+  advises against it since the results (`docs/history/vehicle_dynamics.md`, "What came of the five runs"). All ten are
+  defaults since 2026-12-14 (the item after the next).
 - **Training's wrecks may leave, as an option, and one run tries it** (2026-12-13, to the finding that the vehicles that
   stand for long in training are wrecks, which never move, and that the policy drives around them: "Implement that and
-  queue a training run as an ablation."). `env.wreck_clear_share` (0 by default; `sim/README.md`, "Wrecks that are
-  cleared"), 0.75 in `k_0163_1000`, which is `k_0162_1000` otherwise. "That" is read as the first of the four
+  queue a training run as an ablation."). `env.wreck_clear_share` (`sim/README.md`, "Wrecks that are
+  cleared"), 0.75 in `k_0163_1000`, which is `k_0162_1000` otherwise; the default since its result (next item). "That" is read as the first of the four
   suggestions the user had been given; the numbers (three in four, 3 to 20 s, within 10 m) are the agent's. The other
-  three stay open: scripted standing cars behind junctions, a price on leaving the route, goals that count only in
-  their own lane.
+  three are not built: scripted standing cars behind junctions, a price on leaving the route, goals that count only in
+  their own lane (proposed again as the next run: "That was a change you proposed that we didn't test yet? No we don't do
+  that for now", 2026-12-13).
+- **`k_0163_1000`'s configuration is the default** (2026-12-13, to its results: "ok add the 163 to the default then so that
+  future runs all use this setting"). Read as everything that run had beside the defaults of before: braking limits drawn up
+  to 11 m/s², C_acc up to 3.0 and three in four wrecks that leave (`docs/training.md` section 4.3, "The training's world");
+  the models from before read as they were trained. And so that such a run is evaluated as `k_0163_1000` was without naming
+  it, the CARLA jobs tell a run trained with braking limits of 7 m/s² or more the CARLA car's 7 (`eval/README.md`, "The
+  car's braking limit"). The published weights stay `k_0151_1000`'s.
+- **`k_0168_1000`'s car joins `k_0163_1000`'s defaults, and a new run trains both** (2026-12-14, first "So far I think its either
+  168 or 164 for the new default. I am concerned why 164 was bad on Town 13.", then, to the reason
+  (`docs/history/vehicle_dynamics.md`, "Why `k_0164_1000` is weak on Town13") and the proposal to train 168's options on the
+  defaults with a new seed first: "Ok make 168 the default + 163. Afterwards queue a new run since this is a new total setting so
+  we need another training."). All ten of the car's options have `k_0168_1000`'s values by default (`docs/training.md` section
+  4.3), and the CARLA jobs tell a run trained up to them the Lincoln's 0.83 rad and 7 m/s² of cornering, as `k_0168_1000` was told
+  by name (`eval/README.md`, "The car's steering and lateral limits"). The run is `k_0169_2000`. What spoke for 168: on AlpaSim the
+  two runs with the rear axle had 33 km per at-fault incident, the others 13, and `k_0164_1000` gets stuck on Town13's narrow roads.
 - **The longest6 v2 job asks for what it uses** (2026-12-09, after the Town13 try-outs had shown 0 MiB on the GPUs
   and the user had seen a pending longest6 v2 job wait for 8 of them: "I see that longest6 v2 eval still requests 8
   GPUs why is that?"; to the measurement without a GPU: "ok so update the longest6 eval script for future runs so

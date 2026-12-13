@@ -179,13 +179,17 @@ sbatch -p dev --ntasks=8 --gres=gpu:8 --cpus-per-task=60 --mem=320G --time=3-00:
   2026-12-04 to 2026-12-09 it was 300 B of self-play steps, with log replay the same training); the runs before
   trained 1 T unless they named
   `train.total_timesteps`, and a run to compare with them names `train.total_timesteps=1000000000000`. Since
-  2026-12-07 it trains log replay beside self-play and counts red lights by lane (section 4.3). **A binary built from
+  2026-12-07 it trains log replay beside self-play and counts red lights by lane, since 2026-12-13 with run
+  `k_0163_1000`'s cars and wrecks and since 2026-12-14 with run `k_0168_1000`'s car (section 4.3). **A binary built from
   an older tree trains another configuration with this command** (before 2026-12-01 the reference design with AdamW,
-  before 2026-12-04 1 T samples, before 2026-12-07 self-play alone; before 2026-12-09 the budget named self-play
+  before 2026-12-04 1 T samples, before 2026-12-07 self-play alone, before 2026-12-13 the reference's cars and wrecks, before
+  2026-12-14 a car that turns about its centre; before 2026-12-09 the budget named self-play
   steps, so a budget on the command line means a quarter more training there): before queueing, check that `spc_train
-  --print-config` prints `shared_network: true`, `total_timesteps: 375000000000`, `log_replay: true` and
-  `red_light_rule: lanes` and no `optimizer` key. The seven settings of section 4.3 with
-  `train.total_timesteps=1000000000000 extensions.log_replay=false extensions.red_light_rule=lines` give the reference
+  --print-config` prints `shared_network: true`, `total_timesteps: 375000000000`, `log_replay: true`,
+  `red_light_rule: lanes`, `brake_limit_random_max_mps2: 11.0`, `accel_scale_random_max: 3.0`,
+  `wreck_clear_share: 0.75`, `swerve_jerk_mps3: 15.0` and `obs_measured_motion: true` and no `optimizer` key. The seven settings
+  of section 4.3 with `train.total_timesteps=1000000000000 extensions.log_replay=false extensions.red_light_rule=lines`
+  and the thirteen `env` keys of that section at the reference's values give the reference
   design with run 0085's recipe (and Muon). `wandb=true` makes the run upload itself; there are no wandb
   jobs. A wandb tag has 1 to 64 characters: the server refuses any other (HTTP 400,
   "invalid tag") and the run would train without its upload, so the trainer refuses such a tag at the start.
@@ -303,16 +307,15 @@ into `docs/history/` (search the folder for the title).
 
 Running:
 
-- **`k_0163_1000`: wrecks leave once someone waits for them** (`env.wreck_clear_share=0.75` on `k_0162_1000`'s settings;
-  user, 2026-12-13). Job 15152; evaluations 15153 to 15155, comparison 15156. Why: a vehicle in the route's way made the
-  ego leave it in 22 of job 15125's 60 Town13 runs. `docs/history/town13_val.md`, "Blocked turns".
-
-- **The car's options: five full runs** (`k_0164_1000` to `k_0168_1000`; user, 2026-12-13): a training car more like the
-  evaluations' cars, four groups of options one by one and all together, against `k_0162_1000`. Jobs and state:
-  `docs/history/vehicle_dynamics.md`, "The five runs". A sixth with a tyre model is the user's call.
+- **`k_0169_2000`, the first run of the new defaults** (user, 2026-12-14: "Ok make 168 the default + 163"): `k_0163_1000`'s wrecks
+  and cars with `k_0168_1000`'s car. Jobs 15248 (check), 15249, 15250 to 15252; 15245 is `k_0168_1000`'s last AlpaSim evaluation.
+  What to read: `docs/history/vehicle_dynamics.md`, its last section. `README.md`'s numbers follow the run.
 
 Open, the newest first:
 
+- **`spc_alpasim`'s crash** (jobs 14696, 15193): fixed, uncommitted; older trees can still crash. Same file.
+- **Town13's junctions entered in the wrong lane** end 18 of `k_0163_1000`'s 38 unfinished runs; no goals by lane for now
+  (user, 2026-12-13). `docs/history/town13_val.md`, "Blocked turns".
 - **Town13's stop signs: `COSIM_STOP_SIGN_LANE_LINES`, on by default** (user, 2026-12-11: "Fix it."; 110f846). With it
   0.062 signs run per km (job 15068) against 0.120; 13 of the 22 at two signs that book every normal stop. Open: in 5 the
   ego rolls through at 0.4 to 0.7 m/s. `docs/history/town13_val.md`, "Stop signs".
@@ -358,8 +361,8 @@ Open, the newest first:
   guardrail inside the road edge, the standstill deadband (routes 5, 15). `eval/README.md`, "The score with the harness of 2026-12-11".
 - **The human-pose reward waits, off, for more data and a benchmark that scores closeness to the human** (user,
   2026-12-10, section 11). It helped in no evaluation and cost nuPlan progress from 0.05 on (sections 1.2 and 4.2).
-  To come back to: `env.human_pose_reward=0.05 extensions.truncation_value_max=30` (`k_0159_1000`). Not looked into:
-  `k_0154_1000`'s failed AlpaSim job 14696. `docs/history/human_pose_reward.md`, its last item.
+  To come back to: `env.human_pose_reward=0.05 extensions.truncation_value_max=30` (`k_0159_1000`).
+  `docs/history/human_pose_reward.md`, its last item.
 - **130 km/h on highways without losing the other evaluations** (user, 2026-12-08) is not reached. The swerving on
   AlpaSim is solved, and the stop at a log's last goal is found as replay's main cause. `k_0151_1000` (the defaults)
   still falls from 129 to 87 km/h where the human averages 120 or more, and `k_0153_1000` failed, its options removed

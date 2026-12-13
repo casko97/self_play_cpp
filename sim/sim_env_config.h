@@ -11,7 +11,9 @@
  *     from the type name, not from the longest common prefix of the enumerators (control_mode and init_mode options
  *     share a word). Enumerator values equal the simulator's #defines; sim.c asserts that at compile time.
  *
- * Defaults exist only in C++ (default member initialisers); C code always receives a filled struct from C++.
+ * Defaults exist only in C++ (default member initialisers); C code always receives a filled struct from C++. They are
+ * the simulator's: a training starts from them with thirteen keys of its own (src/config/trainer_config.hpp,
+ * config_default_env: brake_limit_random_max_mps2, accel_scale_random_max, wreck_clear_share and the car's options).
  * Floats are doubles so that values derived in Python (drive.py) can be derived bit-identically; the simulator
  * converts to float exactly where the reference binding does.
  * Keys of the reference Drive constructor that the YAML does not set (eval_mode, cosim_partner_slots, starting_map,

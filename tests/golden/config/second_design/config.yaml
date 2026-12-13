@@ -22,18 +22,18 @@ env:
   base_max_speed_mps: 20.0
   max_speed_mps: null
   conditioning_speed_scale: 2.0
-  brake_limit_random_max_mps2: null
-  accel_scale_random_max: null
-  steer_limit_random_max_rad: null
-  lateral_limit_random_max_mps2: null
-  swerve_jerk_mps3: null
-  grip_circle: false
-  rear_axle_random_max_ratio: null
-  understeer_random_max_s2pm2: null
-  steer_lag_random_max_s: null
-  accel_lag_random_max_s: null
-  steer_offset_random_max_rad: null
-  obs_measured_motion: false
+  brake_limit_random_max_mps2: 11.0
+  accel_scale_random_max: 3.0
+  steer_limit_random_max_rad: 0.85
+  lateral_limit_random_max_mps2: 8.0
+  swerve_jerk_mps3: 15.0
+  grip_circle: true
+  rear_axle_random_max_ratio: 0.34
+  understeer_random_max_s2pm2: 0.002
+  steer_lag_random_max_s: 0.3
+  accel_lag_random_max_s: 0.3
+  steer_offset_random_max_rad: 0.07
+  obs_measured_motion: true
   spawn_lateral_offset_max_frac: 1.0
   spawn_heading_max_deg: 30.0
   pose_noise_xy_m: 0.025
@@ -46,7 +46,7 @@ env:
   offroad_behavior: stop
   traffic_light_behavior: stop
   stop_sign_behavior: stop
-  wreck_clear_share: 0.0
+  wreck_clear_share: 0.75
   traffic_lights_enabled: true
   stop_signs_enabled: true
   disable_red_light_infractions: false

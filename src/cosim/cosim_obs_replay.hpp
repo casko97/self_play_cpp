@@ -84,7 +84,7 @@ std::string cosim_obs_replay_page_file(const std::string &stem, int part);
 
 // write: the part's replay file, and its page with render_html; returns the last path written. obs_dim: the
 // observation row's float count. ghost: the logged trajectory, row k = frame k's [x, y, heading, length, width] in
-// the bin frame (frames past its end stay zero); nullptr: no explicit ghost.
+// the bin frame (frames past its end stay zero); nullptr: no explicit ghost. A capture without frames is an error.
 std::expected<std::string, std::string> cosim_obs_replay_write(const CosimObsReplay &replay,
                                                                const SimEnvConfig &env_config, int obs_dim,
                                                                const std::string &stem, bool render_html,

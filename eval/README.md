@@ -308,17 +308,20 @@ driven (user, 2026-12-12: "more robust to the exponential nature of collisions")
   lines `perceived_size_margin_m` and `standstill_jerk_deadband_mps3`; another value names the results folder
   (`_sizemargin<value>`, `_deadband<value>`). `docs/history/town13_val.md`, "The last right turn of route 7 seed 0
   and the ego's size margin".
-- **The car's braking limit** (`COSIM_BRAKE_LIMIT_MPS2`, not in the reference; unset: 5 m/s^2, on both benchmarks)
+- **The car's braking limit** (`COSIM_BRAKE_LIMIT_MPS2`, not in the reference; on both benchmarks 7 m/s^2 since 2026-12-13
+  for a run trained with `env.brake_limit_random_max_mps2` of 7 or more, as the trainer's defaults are, else and with empty
+  text the reference's 5)
   tells the policy how hard its car can brake and lets the shadow env brake that hard (the policy server's setting,
   `src/cosim/README.md`), for a run trained with `env.brake_limit_random_max_mps2` and within [5, that value]: for
   any other the job stops before a CARLA server starts. CARLA 0.9.15's cars brake at about 7 m/s^2 at full pedal
   above 15 m/s (`cosim/README.md`, "What CARLA 0.9.15's vehicles brake at full pedal"), and the pedal map sends
   brake 1.0 from -6.55 m/s^2 on. The results folder's name gets `_brake<value>`, `run_info.txt` the line
   `brake_limit_mps2` (empty when unset).
-- **The car's steering and lateral limits** (`COSIM_STEER_LIMIT_RAD` and `COSIM_LATERAL_LIMIT_MPS2`, not in the reference;
-  unset: 0.55 rad and 4 m/s^2) are the same for a run trained with `env.steer_limit_random_max_rad` or
-  `env.lateral_limit_random_max_mps2` (`src/cosim/README.md`, "What a run with the car's options is told"): 0.83 is the
-  Lincoln's tightest turn. The results folder's name gets `_steer<value>` and `_lateral<value>`, `run_info.txt` the lines
+- **The car's steering and lateral limits** (`COSIM_STEER_LIMIT_RAD` and `COSIM_LATERAL_LIMIT_MPS2`, not in the reference; since
+  2026-12-14 0.83 rad and 7 m/s^2 on both benchmarks for a run whose `env.steer_limit_random_max_rad` or
+  `env.lateral_limit_random_max_mps2` reaches them, as the trainer's defaults do, else and with empty text the reference's 0.55
+  and 4) are the same for a run trained with these keys (`src/cosim/README.md`, "What a run with the car's options is told"):
+  0.83 is the Lincoln's tightest turn. The results folder's name gets `_steer<value>` and `_lateral<value>`, `run_info.txt` the lines
   `steer_limit_rad` and `lateral_limit_mps2`.
 - **The car's acceleration cap** (`COSIM_ACCEL_LIMIT_MPS2`, not in the reference; 2.6 m/s^2 by default on both
   benchmarks since 2026-12-12 (user, next item), before that the reference's 2.5, C_acc 1) tells the policy how hard its

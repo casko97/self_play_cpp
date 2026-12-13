@@ -324,7 +324,10 @@ std::expected<std::unique_ptr<AlpasimDriverServer>, std::string> AlpasimDriverSe
     builder.AddListeningPort("localhost:0", grpc::InsecureServerCredentials(), &impl->port);
     builder.RegisterService(impl->service.get());
     grpc::ResourceQuota quota("spc_alpasim_driver");
-    quota.SetMaxThreads(2 * max_concurrent_rollouts + 2 + 2);  // the reference's pool, and the server's own pollers
+    // A rollout sends up to six calls at once (three images, the ego motion, the route, the ground truth). The reference's
+    // pool of 2 x rollouts + 2 threads lets what is beyond it wait; this server refuses it ("Server Threadpool
+    // Exhausted"), which ends the rollout. Threads are made as they are needed.
+    quota.SetMaxThreads(8 * max_concurrent_rollouts + 4);
     builder.SetResourceQuota(quota);
     impl->server = builder.BuildAndStart();
     if (!impl->server || impl->port == 0) return std::unexpected("the egodriver server could not listen on localhost");

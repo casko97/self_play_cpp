@@ -113,7 +113,8 @@ against such cars only: CARLA's cars stop at 7 m/s² and more at full pedal, and
 (HardBreakRoute of Leaderboard 2.0) run `k_0151_1000` hit the car ahead in 6 of 7 stops from 15 m/s or more with a gap below 2 s
 (`docs/history/town13_val.md`, "Cars ahead that brake hard"; what CARLA's cars brake and accelerate and what real cars
 accelerate: `eval/cosim/README.md`).
-`env.brake_limit_random_max_mps2` (ours, 2026-12-11; null, the default, is the reference's constant) draws the limit per agent.
+`env.brake_limit_random_max_mps2` (ours, 2026-12-11; null, the simulator's default, is the reference's constant; a training's
+default is 11 since 2026-12-13, `docs/training.md` section 4.3) draws the limit per agent.
 User: "Maybe we should set it to random between -5 to -11 and tell the policy about it as an input? then we can configure it at
 inference time to match the CARLA cars physical limits."
 - **The draw.** With `reward_randomization` each agent's limit is drawn from U(5, the key's value) m/s² with its reward
@@ -126,7 +127,7 @@ inference time to match the CARLA cars physical limits."
   the changes and not do jerk scaling for now"), so the floor is 0.33 s away at 5 m/s² and 0.73 s at 11; a phantom braker
   brakes to its own floor; the comfort thresholds (3 m/s², 5 m/s³) and the positive cap (2.5 m/s² times C_acc) are as before.
 - **The observation.** One column after the 18 reward coefficients, -1 at 5 m/s² and 1 at the key's value (`brake_limit_obs`,
-  written by `write_reward_target_obs` and by the fast path, `fast_observations.h`): a row has 825 floats instead of 824,
+  written by `write_reward_target_obs` and by the fast path, `fast_observations.h`): a row has one float more (825 with this key alone),
   `reward_coefficient_count` is 19 and the context encoder has 28 inputs (`coefficient_obs_count`, `sim_observation_layout`).
   The ego's acceleration column keeps its scale (m/s² over 5), so it reaches -2.2 at 11 m/s². An agent does not see another
   agent's limit: against a car ahead it has to assume a hard one.
@@ -146,7 +147,8 @@ GigaFlow's jerk model caps every agent's positive acceleration at 2.5 m/s² (`AC
 reward-conditioning coefficient that training draws per agent and episode from 0.5 U(1/1.5, 1) + 0.5 U(1, 1.5) and shows the
 policy (`REWARD_BOUNDS`, 0.666 to 1.5). So no policy has driven a car stronger than 3.75 m/s², while CARLA's ego gives 6.1 m/s²
 at full throttle from 5 to 15 m/s and today's family cars 3 to 5 (`eval/cosim/README.md`, "What real cars accelerate at").
-`env.accel_scale_random_max` (ours, 2026-12-11; null, the default, is the reference's draw) moves the top of the range. User:
+`env.accel_scale_random_max` (ours, 2026-12-11; null, the simulator's default, is the reference's draw; a training's default is
+3.0 since 2026-12-13) moves the top of the range. User:
 "ok lets design a new training ablation based on the higher limit", and to the design: "ok implement k_0162_1000".
 - **The draw.** With `reward_randomization` the lower half stays U(1/1.5, 1) and the upper half is U(1, the key) instead of
   U(1, 1.5), with the same two draws from the sub-environment's generator (`sample_accel_scale`, called by
@@ -178,7 +180,8 @@ its box, steers by 31.5 degrees and corners at 4 m/s² at most, and does at once
 evaluations do not: they turn about the rear axle, turn tighter, answer 0.05 to 0.4 s late, and AlpaSim's and CARLA's turn less
 the faster they drive (`docs/history/vehicle_dynamics.md`). Ten keys (ours, 2026-12-13; user, to the plan of the vehicle
 dynamics report: "Ok implement it and execute the plan doing the 4 ablations individually and a 5th one combining all") make the
-training car more like them. All are off by default; then nothing is drawn and `move_dynamics` computes the reference's bits.
+training car more like them. All are off by default here; then nothing is drawn and `move_dynamics` computes the reference's
+bits. A training has all ten on by default since 2026-12-14, with the values of run `k_0168_1000` (`docs/training.md` section 4.3).
 What a car *can do* is drawn per agent and episode and told; how it *answers* is drawn and hidden. The draws are
 `draw_car`'s, one per key that is on, behind the braking limit's in `generate_reward_coefs`; without `reward_randomization`
 (the evaluations) the value in the last column holds.
@@ -249,7 +252,8 @@ wrecks, and since a red light lasts at most 10 s they are nearly all that stands
 20 s 93 % are wrecks, and 4 % move within the next 10 s. So the policy learns that a standing vehicle never moves again and
 drives around it, or takes another way; on Town13 that ends a third of the route runs (`docs/history/town13_val.md`, "Blocked
 turns", with the measurement).
-`env.wreck_clear_share` (ours, 2026-12-13; 0, the default, is the reference) lets wrecks leave. User, to that finding: "Implement
+`env.wreck_clear_share` (ours, 2026-12-13; 0, the simulator's default, is the reference; a training's default is 0.75 since
+run `k_0163_1000`) lets wrecks leave. User, to that finding: "Implement
 that and queue a training run as an ablation."
 - **The rule.** In its first step as a wreck an agent draws whether waiting clears it (probability `wreck_clear_share`) and
   after how long, U(3, 20) s (`clear_waited_wrecks`, `drive/drive.h`; two draws from the sub-environment's generator per wreck,
