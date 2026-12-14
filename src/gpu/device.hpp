@@ -117,6 +117,8 @@ void device_open(Device &device, int device_index, DeviceOptions options = {});
 // Elsewhere (sm_80, the A100) only the bf16 path runs: its kernels trap at those instructions
 // (SPC_SM120_INSTRUCTIONS, src/gpu/kernels/kernel_common.cuh).
 bool device_has_sm120_instructions(const Device &device);
+// The same for a GPU that no Device has opened (the tests ask before they open one).
+bool device_index_has_sm120_instructions(int device_index);
 // Waits for the streams, frees every allocation, destroys the streams and the handle.
 void device_close(Device &device);
 // Waits for both streams.

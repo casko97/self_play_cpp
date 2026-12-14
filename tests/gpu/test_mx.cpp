@@ -4,6 +4,7 @@
 #include "gpu/device.hpp"
 #include "gpu/reference/fp8_reference.hpp"
 #include "tests/harness/test_harness.hpp"
+#include "tests/gpu/sm120_only.hpp"
 
 #include <cmath>
 #include <random>
@@ -55,6 +56,7 @@ bool same_value(float actual, float expected) {
 }  // namespace
 
 TEST_CASE(a_matrix_is_quantized_in_blocks_by_rows_and_by_columns) {
+    test::skip_without_sm120_instructions("MX block scaling");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     struct Shape {
@@ -188,6 +190,7 @@ bool close_to_exact(uint16_t result_bits, double exact, double sum_of_magnitudes
 // double), rounded once to bf16, within the float32 sums' error; the ReLU, the bias and the mask as in the per-tensor
 // kernels. Widths that are and are not multiples of 128, rows past a block's end.
 TEST_CASE(the_block_scaled_products_are_the_exact_sums_of_the_decoded_blocks) {
+    test::skip_without_sm120_instructions("MX block scaling");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     struct Shape {
@@ -285,6 +288,7 @@ TEST_CASE(the_block_scaled_products_are_the_exact_sums_of_the_decoded_blocks) {
 // bias gradient is the exact sum of the decoded values (host, double), rounded once to bf16, within the float32
 // sums' error. Row counts that leave a part or a block unfilled, several parts.
 TEST_CASE(the_block_scaled_weight_gradient_is_the_exact_sum_of_the_decoded_blocks) {
+    test::skip_without_sm120_instructions("MX block scaling");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     struct Shape {
@@ -356,6 +360,7 @@ TEST_CASE(the_block_scaled_weight_gradient_is_the_exact_sum_of_the_decoded_block
 }
 
 TEST_CASE(block_scales_keep_small_blocks_that_a_tensor_scale_flushes) {
+    test::skip_without_sm120_instructions("MX block scaling");
     // one block of tiny values next to one of large values: at the tensor's scale (set by the large block) the tiny
     // ones fall below the format's smallest subnormal and become 0; with a scale per block they keep 3 to 4 bits
     std::vector<float> large(32, 0.0f), tiny(32, 0.0f);

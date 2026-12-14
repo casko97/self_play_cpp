@@ -96,6 +96,18 @@ std::vector<float> run_kernel(gpu::Device &device, const std::vector<float> &log
     return gpu::device_download(device, device_actions, (size_t) rows * 2);
 }
 
+// How many values are further than one bf16 step of the expected value from it (2^-8 at 1, 2^-9 below 0.5, ...), or
+// than 1e-6 from an expected 0: the bound the plain model meets (check_head)
+int beyond_one_bf16_step(const std::vector<float> &actual, const std::vector<float> &expected, size_t count) {
+    int beyond = 0;
+    for (size_t index = 0; index < count; ++index) {
+        const float step = std::ldexp(1.0f, std::ilogb(std::max(std::fabs(expected[index]), 1e-30f)) - 7);
+        const float difference = std::fabs(actual[index] - expected[index]);
+        beyond += difference <= step || (expected[index] == 0.0f && difference <= 1e-6f) ? 0 : 1;
+    }
+    return beyond;
+}
+
 int bit_mismatches(const std::vector<float> &actual, const std::vector<float> &expected, size_t count) {
     int mismatches = 0;
     for (size_t index = 0; index < count; ++index) {
@@ -134,6 +146,8 @@ void update_golden_once() {
     const SpcEvalActionTable table = table_from(golden.floats("action_table_physical"));
     gpu::Device device;
     gpu::device_open(device, 0);
+    SPC_CHECK(gpu::device_has_sm120_instructions(device),
+              "the golden holds an RTX 5090's outputs (sm_120); {} would write other bits for some means", device.name);
     std::map<std::string, std::vector<float>> outputs;
     for (const std::string head : {"f32", "bf16"}) {
         const std::vector<float> logits = head_logits(golden, head);
@@ -184,6 +198,8 @@ void check_head(const char *head) {
     const std::vector<float> logits = head_logits(golden, head);
     gpu::Device device;
     gpu::device_open(device, 0);
+    // the golden's outputs are PyTorch's on an RTX 5090 (sm_120); the kernel matches them bit for bit there
+    const bool golden_gpu = gpu::device_has_sm120_instructions(device);
     for (int selection : {(int) SPC_EVAL_ACTION_MEAN, (int) SPC_EVAL_ACTION_MODE}) {
         const std::string name = std::string(selection == SPC_EVAL_ACTION_MEAN ? "mean_" : "mode_") + head;
         const std::vector<float> eager = golden.floats(name + "_eager");
@@ -192,8 +208,17 @@ void check_head(const char *head) {
         for (int rows : {golden.rows, golden.rows - 5, 1}) {
             const std::vector<float> actions = run_kernel(device, logits, rows, selection, table);
             const int mismatches = bit_mismatches(actions, eager, (size_t) rows * 2);
-            CHECK_EQ(mismatches, 0);
-            if (mismatches != 0) std::print(stderr, "  {} with {} rows: {} values differ\n", name, rows, mismatches);
+            if (golden_gpu) {
+                CHECK_EQ(mismatches, 0);
+                if (mismatches != 0) std::print(stderr, "  {} with {} rows: {} values differ\n", name, rows, mismatches);
+            } else {
+                // another GPU's tensor cores add the products of the mean in another way (an A100: 24 of 6,144 means
+                // differed, job 18704964): there the bound of the plain model below holds
+                CHECK_EQ(beyond_one_bf16_step(actions, eager, (size_t) rows * 2), 0);
+                if (selection == SPC_EVAL_ACTION_MODE) CHECK_EQ(mismatches, 0);
+                test::note(std::format("{} with {} rows on {}: {} values differ from the RTX 5090's PyTorch golden",
+                                       name, rows, device.name, mismatches));
+            }
         }
         // the plain model: mode exactly, mean within one bf16 step (2^-8 at 1, 2^-9 below 0.5, ...), or within 1e-6
         // of the tensor core's exact 0 where it drops products far below the largest (the rows with two equal

@@ -18,6 +18,7 @@ struct RunState {
     int check_count = 0;
     int failure_count = 0;
     int golden_files_written = 0;
+    std::string skip_reason;  // set by skip_test_case, printed by main()
 };
 
 RunState run_state;
@@ -50,6 +51,11 @@ void write_golden_file(const std::string &path, std::string_view bytes) {
     }
     ++run_state.golden_files_written;
     note(std::format("golden file written: {}", path));
+}
+
+void skip_test_case(const std::string &reason) {
+    run_state.skip_reason = reason;
+    throw SkipTestCase{};
 }
 
 std::vector<TestCase> &registry() {
@@ -88,6 +94,7 @@ int main(int argc, char **argv) {
 
     int test_count = 0;
     int failed_test_count = 0;
+    int skipped_test_count = 0;
     for (const test::TestCase &test_case : test::registry()) {
         std::string_view name = test_case.name;
         if (name.find(name_filter) == std::string_view::npos) continue;
@@ -98,8 +105,11 @@ int main(int argc, char **argv) {
         ++test_count;
         test::run_state.current_test_name = test_case.name;
         int failures_before = test::run_state.failure_count;
+        bool skipped = false;
         try {
             test_case.run();
+        } catch (const test::SkipTestCase &) {
+            skipped = true;
         } catch (const test::AbortTestCase &) {
             // REQUIRE already recorded the failure
         } catch (const std::exception &error) {
@@ -107,8 +117,15 @@ int main(int argc, char **argv) {
                                std::format("uncaught exception: {}", error.what()));
         }
         bool passed = test::run_state.failure_count == failures_before;
-        if (!passed) ++failed_test_count;
-        std::println("[{}] {}", passed ? " ok " : "FAIL", name);
+        if (!passed) {
+            ++failed_test_count;
+            std::println("[FAIL] {}", name);
+        } else if (skipped) {
+            ++skipped_test_count;
+            std::println("[skip] {}: {}", name, test::run_state.skip_reason);
+        } else {
+            std::println("[ ok ] {}", name);
+        }
         std::fflush(stdout);
     }
     if (list_only) return 0;
@@ -117,11 +134,13 @@ int main(int argc, char **argv) {
         std::println(stderr, "no test case matches the filter '{}'", name_filter);
         return 2;
     }
-    std::println("{} test cases, {} failed; {} checks, {} failed", test_count, failed_test_count,
-                 test::run_state.check_count, test::run_state.failure_count);
+    std::println("{} test cases, {} failed; {} checks, {} failed{}", test_count, failed_test_count,
+                 test::run_state.check_count, test::run_state.failure_count,
+                 skipped_test_count > 0 ? std::format("; {} test cases skipped", skipped_test_count) : "");
     if (test::updating_goldens()) {
         std::println("golden update mode (SPC_UPDATE_GOLDENS=1): {} golden files written",
                      test::run_state.golden_files_written);
     }
-    return test::run_state.failure_count == 0 ? 0 : 1;
+    if (test::run_state.failure_count != 0) return 1;
+    return skipped_test_count == test_count ? test::SKIPPED_EXIT_CODE : 0;
 }

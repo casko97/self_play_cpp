@@ -2,6 +2,7 @@
 // peak, as on every GPU this trainer targets (sm_120: RTX 5090 and RTX PRO 6000, PLAN.md entry of 2026-11-23 15:18).
 #include "gpu/tensor_core_peak.hpp"
 #include "tests/harness/test_harness.hpp"
+#include "tests/gpu/sm120_only.hpp"
 
 using spc::gpu::TensorCorePrecision;
 
@@ -19,6 +20,7 @@ TEST_CASE(tensor_core_peak_is_plausible_and_repeatable) {
 }
 
 TEST_CASE(the_fp8_peak_is_about_twice_the_bf16_peak) {
+    test::skip_without_sm120_instructions("the FP8 and FP4 peaks");
     spc::gpu::Device device;
     spc::gpu::device_open(device, 0);
     double bf16 = spc::gpu::measure_tensor_core_peak_flops_per_second(device, TensorCorePrecision::bf16);
@@ -37,6 +39,7 @@ TEST_CASE(the_fp8_peak_is_about_twice_the_bf16_peak) {
 // instruction's rate where that runs at full rate (RTX PRO 6000), four times the plain FP8 instruction's on an RTX
 // 5090, whose plain FP8 instruction runs at half rate (PLAN.md, 2026-11-24 15:52 and 2026-11-25 11:34).
 TEST_CASE(the_fp4_peak_is_at_least_twice_the_fp8_peak) {
+    test::skip_without_sm120_instructions("the FP8 and FP4 peaks");
     spc::gpu::Device device;
     spc::gpu::device_open(device, 0);
     double fp8 = spc::gpu::measure_tensor_core_peak_flops_per_second(device, TensorCorePrecision::fp8);

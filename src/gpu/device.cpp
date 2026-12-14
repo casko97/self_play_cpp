@@ -48,6 +48,15 @@ bool device_has_sm120_instructions(const Device &device) {
     return device.compute_capability_major == 12 && device.compute_capability_minor == 0;
 }
 
+bool device_index_has_sm120_instructions(int device_index) {
+    Device capability;
+    SPC_CUDA(cudaDeviceGetAttribute(&capability.compute_capability_major, cudaDevAttrComputeCapabilityMajor,
+                                    device_index));
+    SPC_CUDA(cudaDeviceGetAttribute(&capability.compute_capability_minor, cudaDevAttrComputeCapabilityMinor,
+                                    device_index));
+    return device_has_sm120_instructions(capability);
+}
+
 void device_own_graph(Device &device, cudaGraphExec_t graph) {
     if (graph != nullptr) device.owned_graphs.push_back(graph);
 }

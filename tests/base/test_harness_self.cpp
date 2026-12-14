@@ -60,3 +60,16 @@ TEST_CASE(checks_pass_on_true_conditions) {
     SPC_CHECK(true, "never printed {}", 1);
     SPC_DCHECK(true);
 }
+
+// skip_test_case leaves the test case by throwing SkipTestCase; main() counts it as skipped, not failed, and a binary
+// whose test cases were all skipped exits with SKIPPED_EXIT_CODE, CTest's SKIP_RETURN_CODE (cmake/spc_targets.cmake).
+TEST_CASE(skip_test_case_leaves_the_test_case_with_a_skip) {
+    bool skipped = false;
+    try {
+        test::skip_test_case("a reason");
+    } catch (const test::SkipTestCase &) {
+        skipped = true;
+    }
+    CHECK(skipped);
+    CHECK_EQ(test::SKIPPED_EXIT_CODE, 77);
+}

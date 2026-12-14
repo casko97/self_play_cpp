@@ -317,11 +317,8 @@ std::vector<RecvBytes> run_round_robin(const spc::EnvPoolConfig &config, int rec
 
 }  // namespace
 
+// Also without AVX-512 (F16C's conversion, sim.c sim_publish_rows_f16c), with the same bits.
 TEST_CASE(the_float16_transport_carries_the_tape_workers_rows_too) {
-    if (!sim_fast_observations_available()) {
-        test::note("no AVX-512 on this CPU: the float16 rows cannot run here");
-        return;
-    }
     const int recv_count = 120;
     const std::vector<RecvBytes> plain = run_round_robin(pool_config(2, false), recv_count);
     const std::vector<RecvBytes> half = run_round_robin(pool_config(2, true), recv_count);

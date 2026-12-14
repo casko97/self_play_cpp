@@ -52,6 +52,15 @@ bool updating_goldens();
 // fails the current test case. Only for the update mode.
 void write_golden_file(const std::string &path, std::string_view bytes);
 
+// ---- Skipping: a test case that cannot run on this machine (FP8 kernels on a GPU without FP8 instructions) ----
+// Thrown by skip_test_case to leave the current test case without a failure.
+struct SkipTestCase {};
+// Leaves the current test case; main() prints "[skip] <name>: <reason>". Checks that failed before still fail it.
+[[noreturn]] void skip_test_case(const std::string &reason);
+// The exit code of a binary in which every test case that ran was skipped and none failed. spc_add_test registers it
+// as CTest's SKIP_RETURN_CODE, so CTest reports such a binary as skipped, not as passed.
+inline constexpr int SKIPPED_EXIT_CODE = 77;
+
 struct Registrar {
     Registrar(const char *name, void (*run)()) { registry().push_back({name, run}); }
 };

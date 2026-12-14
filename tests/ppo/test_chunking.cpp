@@ -20,6 +20,7 @@
 #include "policy/policy_init.hpp"
 #include "ppo/ppo_update.hpp"
 #include "tests/harness/test_harness.hpp"
+#include "tests/gpu/sm120_only.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -172,6 +173,7 @@ void check_gradients_agree(const Problem &problem, const std::vector<float> &act
 
 // First in this file on purpose: what the driver takes at a kernel's first launch it takes once per process.
 TEST_CASE(after_priming_the_first_native_fp8_update_takes_no_device_memory) {
+    test::skip_without_sm120_instructions("native FP8");
     // The trainer reads the free device memory, keeps a reserve and gives the rest to its update chunks
     // (trainer.cpp, choose_chunk_rows). On an RTX PRO 6000 the first launch of the native trunk's weight gradient
     // made the driver take 4.03 GiB, more than the reserve, in the first update. policy_prime_training makes that
@@ -325,6 +327,7 @@ TEST_CASE(a_chunk_with_more_than_two_billion_stored_activations_matches_small_ch
 }
 
 TEST_CASE(a_native_fp8_chunk_of_the_production_network_matches_small_chunks_at_the_largest_size_that_fits) {
+    test::skip_without_sm120_instructions("native FP8");
     // The network of the full runs (second design, bf16 heads, one backbone for actor and critic) with native FP8
     // products and the trainer's default scales: its encoders store codes, its trunk runs the FP8 product kernels
     // and its weight gradients read their tiles through a tensor map, none of which the bf16 case above launches.

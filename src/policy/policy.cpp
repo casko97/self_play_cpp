@@ -2214,6 +2214,18 @@ void policy_backward_shared(gpu::Device &device, Policy &policy, TrainWorkspace 
                 workspace.grad_shifts + 2 * (layer_count - 1), workspace.fp8_amax, FP8_STICKY_GRADIENT_SLACK,
                 workspace.nvfp4_codes[0], workspace.nvfp4_scales[0], workspace.nvfp4_grad_shifts + 2 * (layer_count - 1),
                 nvfp4_rounding_seed(workspace)));
+        } else if (!gpu::device_has_sm120_instructions(device)) {
+            // A100 (sm_80): the fused kernel reads its operands through the TMA, which sm_80 does not have. Its
+            // bits' definition instead: each head's masked product through cuBLASLt, rounded to bf16, and their sum.
+            // FP8 is refused there (policy_set_fp8), so the sum is never wanted as codes.
+            SPC_CHECK(!sum_as_codes);
+            gpu::linear_backward_input_drelu_bf16_strided(device, actor.head_w1, hidden, actor_width, actor_grad_hidden,
+                                                          both, workspace.trunk_mask[layer_count], workspace.grad_a,
+                                                          row_count);
+            gpu::linear_backward_input_drelu_bf16_strided(device, critic.head_w1, hidden, critic_width,
+                                                          critic_grad_hidden, both, workspace.trunk_mask[layer_count],
+                                                          workspace.grad_c, row_count);
+            SPC_CUDA(spc_add_bf16(device.stream, workspace.grad_a, workspace.grad_c, workspace.grad_a, count));
         } else {
             SPC_CUDA(spc_bf16_linear_backward_input_masked_sum_strided_slack(
                 device.stream, actor_grad_hidden, actor.head_w1_transposed, actor_width, critic_grad_hidden,

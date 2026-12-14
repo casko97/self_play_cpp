@@ -20,6 +20,7 @@
 #include "base/float_formats.hpp"
 #include "gpu/reference/fp8_reference.hpp"
 #include "policy/policy_io.hpp"
+#include "tests/gpu/sm120_only.hpp"
 #include "tests/policy/golden_file.hpp"
 
 #include <algorithm>
@@ -466,11 +467,13 @@ void check_emulation(const char *golden_path, const Bounds &bounds) {
 // tensor with the share of values below the formats' range, which is 0.01 % for the activations and 0.15 % for the
 // gradients as e4m3 on these files); the gradients of small tensors are the noisiest.
 TEST_CASE(fp8_emulation_of_the_shared_second_design_small_network) {
+    test::skip_without_sm120_instructions("FP8 emulation");
     check_emulation(golden::SMALL_DESIGN2_BF16_HEADS_SHARED_PATH,
                     Bounds{.output_cosine = 0.98, .backbone_gradient_cosine = 0.75, .e5m2_gradient_cosine = 0.75});
 }
 
 TEST_CASE(fp8_emulation_of_the_second_design_with_two_networks) {
+    test::skip_without_sm120_instructions("FP8 emulation");
     check_emulation(golden::SMALL_DESIGN2_BF16_HEADS_PATH,
                     Bounds{.output_cosine = 0.98, .backbone_gradient_cosine = 0.75, .e5m2_gradient_cosine = 0.75});
 }
@@ -485,6 +488,7 @@ TEST_CASE(fp8_emulation_of_the_second_design_with_two_networks) {
 // wrong, and tests/gpu/test_fp8_native.cpp checks the right ones); the weight gradients add their float32
 // sums in another order, so nearly all gradients are bit-identical and the rest one bf16 step apart. Shared or not.
 TEST_CASE(native_fp8_gives_the_emulations_passes_bit_for_bit) {
+    test::skip_without_sm120_instructions("FP8 emulation");
     std::vector<const char *> paths = {golden::SMALL_DESIGN2_BF16_HEADS_SHARED_PATH, golden::SMALL_DESIGN2_BF16_HEADS_PATH};
     for (const char *path : paths) {
         Fixture fixture;
@@ -544,6 +548,7 @@ TEST_CASE(native_fp8_gives_the_emulations_passes_bit_for_bit) {
 // reproducible, the rollout's pass is the training pass, the encoders store codes with block scales (ego and context
 // bf16 values), and every layer's input codes decode to values within a block step of the bf16 input.
 TEST_CASE(per_block_fp8_scaling_stays_close_to_bf16) {
+    test::skip_without_sm120_instructions("FP8 emulation");
     std::vector<const char *> paths = {golden::SMALL_DESIGN2_BF16_HEADS_SHARED_PATH, golden::SMALL_DESIGN2_BF16_HEADS_PATH};
     const auto backbone = [](const std::string &name) { return !name.contains("_head."); };
     for (const char *path : paths) {
@@ -620,6 +625,7 @@ TEST_CASE(per_block_fp8_scaling_stays_close_to_bf16) {
 // and pass count), and the rollout's pass computes what the training pass computes (see below). On the files whose
 // widths the NVFP4 products take (multiples of 128).
 TEST_CASE(the_nvfp4_trunk_stays_close_to_bf16) {
+    test::skip_without_sm120_instructions("FP8 emulation");
     std::vector<const char *> paths = {golden::SMALL_DESIGN2_BF16_HEADS_SHARED_PATH};
     const auto backbone = [](const std::string &name) { return !name.contains("_head."); };
     const auto trunk = [](const std::string &name) { return name.contains("backbone.") && !name.contains("encoder"); };

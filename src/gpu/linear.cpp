@@ -288,6 +288,14 @@ void linear_backward_input_drelu_bf16(Device &device, const uint16_t *weight, in
               grad_in, nullptr, 0.0f, CUBLASLT_EPILOGUE_DRELU, input_relu_mask);
 }
 
+void linear_backward_input_drelu_bf16_strided(Device &device, const uint16_t *weight, int in_width, int out_width,
+                                              const uint16_t *grad_out, int grad_out_row_stride,
+                                              const uint8_t *input_relu_mask, uint16_t *grad_in, int rows) {
+    SPC_CHECK(grad_out_row_stride >= out_width, "row stride {} is below the width {}", grad_out_row_stride, out_width);
+    lt_matmul(device, CUDA_R_16BF, CUDA_R_16BF, CUBLAS_OP_N, CUBLAS_OP_N, in_width, rows, out_width, weight, grad_out,
+              grad_in, nullptr, 0.0f, CUBLASLT_EPILOGUE_DRELU, input_relu_mask, grad_out_row_stride);
+}
+
 void linear_backward_input_f32(Device &device, const float *weight, int in_width, int out_width,
                                const float *grad_out, float *grad_in, int rows) {
     SPC_CUBLAS(cublasSgemm(device.cublas, CUBLAS_OP_N, CUBLAS_OP_N, in_width, rows, out_width, &ONE, weight, in_width,

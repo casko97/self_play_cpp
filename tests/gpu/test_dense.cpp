@@ -15,6 +15,7 @@
 #include "gpu/device.hpp"
 #include "gpu/linear.hpp"
 #include "tests/harness/test_harness.hpp"
+#include "tests/gpu/sm120_only.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -830,7 +831,14 @@ constexpr int NARROW_FORWARD_EXACT_FROM_ROWS = 4099;
 
 TEST_CASE(the_forward_products_of_a_bf16_head_are_the_rounded_float64_products) {
     DeviceFixture fixture;
-    for (LayerShape shape : HEAD_FIRST_LAYER_SHAPES) check_forward_against_float64(fixture.device, shape, true, true);
+    // Measured exact at every size on the RTX 5090. On another GPU (the A100) cuBLASLt picks other kernels for small
+    // batches: at 96 x 1024 -> 256 an A100 rounded 738 of 873 outputs exactly, worst 2.98 of the allowance (job
+    // 18704964, 2026-12-14). There exactness is required from the trainer's batch sizes on.
+    const bool small_batches_exact = gpu::device_has_sm120_instructions(fixture.device);
+    for (LayerShape shape : HEAD_FIRST_LAYER_SHAPES) {
+        check_forward_against_float64(fixture.device, shape, true,
+                                      small_batches_exact || shape.rows >= NARROW_FORWARD_EXACT_FROM_ROWS);
+    }
     for (LayerShape shape : HEAD_SECOND_LAYER_SHAPES) {
         const bool expect_exact = shape.out_width == 1 || shape.rows < 32 || shape.rows >= NARROW_FORWARD_EXACT_FROM_ROWS;
         check_forward_against_float64(fixture.device, shape, false, expect_exact);
@@ -1017,6 +1025,7 @@ void check_bf16_operand_product(gpu::Device &device, MaskedProductShape shape) {
 }
 
 TEST_CASE(the_bf16_operand_product_of_the_fp8_tiles_gives_cublaslts_bits) {
+    test::skip_without_sm120_instructions("the TMA product kernels of fp8_gemm.cu");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     // a bf16 head's first layer (1024 <- 256) at several batch sizes (the production size is in the case further
@@ -1037,6 +1046,7 @@ TEST_CASE(the_bf16_operand_product_of_the_fp8_tiles_gives_cublaslts_bits) {
 // (bf16 output, its largest magnitude) or spc_add_bf16_to_codes (codes output, for each gradient format and for a
 // right, a nearby and a far scale prediction): the same bits and the same shift.
 TEST_CASE(the_masked_input_gradient_sum_of_two_bf16_layers_gives_the_separate_steps_bits) {
+    test::skip_without_sm120_instructions("the TMA product kernels of fp8_gemm.cu");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     struct SumShape {
@@ -1751,6 +1761,7 @@ void check_heads_kernels_on_strided_rows(gpu::Device &device, StridedHeads heads
 }
 
 TEST_CASE(the_heads_kernels_on_strided_rows_give_the_bits_of_rows_without_gaps) {
+    test::skip_without_sm120_instructions("the TMA product kernels of fp8_gemm.cu");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     for (StridedHeads heads : {StridedHeads{4099, 1024, 256, 256}, StridedHeads{130, 1024, 256, 64},

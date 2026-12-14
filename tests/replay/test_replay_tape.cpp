@@ -976,7 +976,7 @@ void check_fast_paths_and_float16_rows(const SimEnvConfig &config) {
 
 TEST_CASE(fast_paths_and_float16_rows_change_no_bit) {
     if (!sim_fast_observations_available()) {
-        test::note("no AVX-512 on this CPU: the fast paths and the float16 rows cannot run here");
+        test::note("no AVX-512 on this CPU: the fast paths cannot run here");
         return;
     }
     const SimEnvConfig config = lists_on_demand(training_config(4));

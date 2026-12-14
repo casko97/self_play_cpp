@@ -299,25 +299,21 @@ TEST_CASE(a_reset_with_a_seed_makes_the_episodes_depend_on_that_seed_only) {
     spc::replay_source_close(source);
 }
 
-// The float16 transport gives the halves of the float32 rows, and the reference's functions the fast paths' bits.
+// The float16 transport gives the halves of the float32 rows, and the reference's functions the fast paths' bits. On a
+// CPU without AVX-512 (the A100 nodes of Berzelius, the dev PC) there are no fast paths: the reference's rows go
+// through F16C's conversion (sim.c, sim_publish_rows_f16c), with the same bits.
 TEST_CASE(float16_rows_and_the_reference_functions_change_no_value) {
     spc::ReplaySource *source = spc::replay_source_open(self_play_config(kRows), settings());
     Rows plain_rows(source->env_config), half_rows(source->env_config), reference_rows(source->env_config);
     std::vector<uint16_t> halves(plain_rows.observations.size() + 32, 0);
     SimAgentBuffers half_view = half_rows.view();
     half_view.observations = nullptr;
-    if (!sim_fast_observations_available()) {
-        const std::string message =
-            refusal([&] { spc::tape_worker_destroy(spc::tape_worker_create(*source, 3, half_view, halves.data())); });
-        CHECK(contains(message, "AVX-512"));
-        test::note("no AVX-512 on this CPU: the float16 rows cannot run here");
-        spc::replay_source_close(source);
-        return;
-    }
+    const bool fast = sim_fast_observations_available();
+    if (!fast) test::note("no AVX-512 on this CPU: the float16 rows come from F16C, without fast paths");
     spc::TapeWorker *plain = spc::tape_worker_create(*source, 3, plain_rows.view());
     spc::TapeWorker *half = spc::tape_worker_create(*source, 3, half_view, halves.data());
     spc::TapeWorker *reference = spc::tape_worker_create(*source, 3, reference_rows.view(), nullptr, true);
-    CHECK_EQ(sim_vec_env_fast_paths_active(plain->vec_env), 1);
+    CHECK_EQ(sim_vec_env_fast_paths_active(plain->vec_env), fast ? 1 : 0);
     CHECK_EQ(sim_vec_env_fast_paths_active(reference->vec_env), 0);
     std::vector<uint16_t> expected(plain_rows.observations.size());
     int different_halves = 0, different_rows = 0, different_references = 0;
@@ -352,7 +348,7 @@ TEST_CASE(float16_rows_and_the_reference_functions_change_no_value) {
     CHECK_EQ(different_references, 0);
     // the fast paths read the replayed agents from the tape; the reference's functions need them as Agent structs
     CHECK(plain_steps > 0u);
-    CHECK_EQ(plain_lean_steps, plain_steps);
+    CHECK_EQ(plain_lean_steps, fast ? plain_steps : 0u);
     CHECK_EQ(reference_lean_steps, 0u);
     // the float16 worker never wrote a float32 row, and nothing beyond its rows
     CHECK(std::all_of(half_rows.observations.begin(), half_rows.observations.end(),

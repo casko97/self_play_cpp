@@ -1667,8 +1667,8 @@ int sim_vec_env_publish_float16(SimVecEnv *vec, uint16_t *rows, char *error, siz
         return sim_fail(error, error_capacity,
                         "float16 rows need the shared observation scratch first (sim_vec_env_share_observations)");
     }
-    if (!g_sim_avx512_available) {
-        return sim_fail(error, error_capacity, "float16 rows need a CPU with AVX-512 (F, BW, DQ, VL)");
+    if (!g_sim_avx512_available && !__builtin_cpu_supports("f16c")) {
+        return sim_fail(error, error_capacity, "float16 rows need a CPU with AVX-512 (F, BW, DQ, VL) or F16C");
     }
     vec->float16_rows = rows;
     return 0;
@@ -1687,27 +1687,52 @@ static void sim_publish_begin(SimVecEnv *vec, int env_idx) {
  * converted here; the fast one wrote them as IEEE half already. A step or reset that computed no observations would
  * leave another sub-environment's rows in the scratch: in training mode there is none (c_step and c_reset end in
  * compute_observations on every path), so that is a broken invariant and stops the program. */
-SIM_AVX512 static void sim_publish_end(SimVecEnv *vec, int env_idx) {
+/* The scratch's float32 rows of a sub-environment as IEEE half, with AVX-512 (sim_stream_row_float16). */
+SIM_AVX512 static void sim_publish_rows_avx512(const SimVecEnv *vec, const Drive *env, uint16_t *rows) {
+    for (int row = 0; row < env->active_agent_count; row++) {
+        /* a row is copied to the row buffer first: the scratch's last row has no padding to read whole vectors */
+        const float *source = env->observations + (size_t) row * (size_t) vec->row_floats;
+        uint16_t *destination = rows + (size_t) row * (size_t) vec->row_floats;
+        int done = 0;
+        while (done < vec->row_floats) {
+            int piece = vec->row_floats - done < SIM_ROW_BUFFER_FLOATS ? vec->row_floats - done
+                                                                       : SIM_ROW_BUFFER_FLOATS;
+            memcpy(t_sim_row_buffer, source + done, (size_t) piece * sizeof(float));
+            sim_stream_row_float16(t_sim_row_buffer, destination + done, piece);
+            done += piece;
+        }
+    }
+    _mm_sfence();
+}
+
+/* The same on a CPU without AVX-512 (the A100 nodes of Berzelius, EPYC 7742; the dev PC): F16C's VCVTPS2PH with the
+ * same rounding, 8 values at a time and the last ones one by one, so the same bits; ordinary stores. Only the
+ * reference's observations reach it there: the fast paths, which write half rows themselves, need AVX-512. */
+__attribute__((target("avx,f16c"))) static void sim_publish_rows_f16c(const SimVecEnv *vec, const Drive *env,
+                                                                     uint16_t *rows) {
+    enum { ROUNDING = _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC };
+    const size_t count = (size_t) env->active_agent_count * (size_t) vec->row_floats;
+    size_t index = 0;
+    for (; index + 8 <= count; index += 8) {
+        _mm_storeu_si128((__m128i *) (rows + index), _mm256_cvtps_ph(_mm256_loadu_ps(env->observations + index), ROUNDING));
+    }
+    for (; index < count; index++) {
+        rows[index] = (uint16_t) _cvtss_sh(env->observations[index], ROUNDING);
+    }
+}
+
+static void sim_publish_end(SimVecEnv *vec, int env_idx) {
     if (vec->float16_rows == NULL) {
         return;
     }
     SimFastEnv *fast = sim_fast_context(vec, env_idx);
     const Drive *env = vec->envs[env_idx];
     if (fast->observations_written == SIM_OBSERVATIONS_FLOAT32) {
-        for (int row = 0; row < env->active_agent_count; row++) {
-            /* a row is copied to the row buffer first: the scratch's last row has no padding to read whole vectors */
-            const float *source = env->observations + (size_t) row * (size_t) vec->row_floats;
-            uint16_t *destination = fast->observations_float16 + (size_t) row * (size_t) vec->row_floats;
-            int done = 0;
-            while (done < vec->row_floats) {
-                int piece = vec->row_floats - done < SIM_ROW_BUFFER_FLOATS ? vec->row_floats - done
-                                                                           : SIM_ROW_BUFFER_FLOATS;
-                memcpy(t_sim_row_buffer, source + done, (size_t) piece * sizeof(float));
-                sim_stream_row_float16(t_sim_row_buffer, destination + done, piece);
-                done += piece;
-            }
+        if (g_sim_avx512_available) {
+            sim_publish_rows_avx512(vec, env, fast->observations_float16);
+        } else {
+            sim_publish_rows_f16c(vec, env, fast->observations_float16);
         }
-        _mm_sfence();
     } else if (fast->observations_written != SIM_OBSERVATIONS_FLOAT16) {
         fprintf(stderr, "sim: sub-environment %d computed no observations in a step or reset with float16 rows\n",
                 env_idx);

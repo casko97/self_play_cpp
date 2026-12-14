@@ -13,6 +13,7 @@
 #include "gpu/linear.hpp"
 #include "gpu/reference/fp8_reference.hpp"
 #include "tests/harness/test_harness.hpp"
+#include "tests/gpu/sm120_only.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -86,6 +87,7 @@ bool within_rounding(uint16_t result_bits, double exact, double slack) {
 }  // namespace
 
 TEST_CASE(a_cast_gives_the_emulations_values_as_codes_and_a_shift) {
+    test::skip_without_sm120_instructions("native FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     for (int format : {SPC_FP8_E4M3, SPC_FP8_E5M2}) {
@@ -110,6 +112,7 @@ TEST_CASE(a_cast_gives_the_emulations_values_as_codes_and_a_shift) {
 }
 
 TEST_CASE(a_cast_of_zeros_or_of_a_tensor_that_is_not_finite) {
+    test::skip_without_sm120_instructions("native FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     for (int format : {SPC_FP8_E4M3, SPC_FP8_E5M2}) {
@@ -136,6 +139,7 @@ TEST_CASE(a_cast_of_zeros_or_of_a_tensor_that_is_not_finite) {
 }
 
 TEST_CASE(a_cast_with_a_known_amax_and_the_transposed_codes) {
+    test::skip_without_sm120_instructions("native FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     for (int format : {SPC_FP8_E4M3, SPC_FP8_E5M2}) {
@@ -171,6 +175,7 @@ TEST_CASE(a_cast_with_a_known_amax_and_the_transposed_codes) {
 // An encoder's W2 codes, from the forward kernel's chunk-major layout ([D/32][D][32]: inputs in chunks) to the
 // backward kernel's (outputs in chunks): every code lands where the definition in gpu_api.h puts it.
 TEST_CASE(the_encoder_weight_codes_for_the_backward_kernel) {
+    test::skip_without_sm120_instructions("native FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     for (int width : {32, 64, 128, 256}) {
@@ -198,6 +203,7 @@ TEST_CASE(the_encoder_weight_codes_for_the_backward_kernel) {
 // spc_fp8_round_bf16_with_amax on them, every other value keeps its bits; an amax that is zero or not finite
 // rounds nothing.
 TEST_CASE(rounding_a_column_range_at_a_tensors_scale) {
+    test::skip_without_sm120_instructions("native FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     const int rows = 301, stride = 1152, first = 1024, columns = 128;
@@ -249,6 +255,7 @@ TEST_CASE(rounding_a_column_range_at_a_tensors_scale) {
 // results within the rounding of the exact value plus the float32 sums' error, nearly all bit-identical to the
 // emulated product, the mask written from the stored values, the amax the largest stored magnitude.
 TEST_CASE(the_fp8_forward_and_input_gradient_products_are_the_emulated_ones_up_to_order) {
+    test::skip_without_sm120_instructions("native FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     struct Shape {
@@ -369,6 +376,7 @@ TEST_CASE(the_fp8_forward_and_input_gradient_products_are_the_emulated_ones_up_t
 // sum) followed by spc_fp8_cast_bf16_with_amax gives, bit for bit, whatever shift they were told to predict (the right
 // one, one off either way, far off), and the ReLU mask and the largest magnitude are the bf16 product's.
 TEST_CASE(products_that_write_codes_give_the_casts_codes_for_any_prediction) {
+    test::skip_without_sm120_instructions("native FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     struct Shape {
@@ -474,6 +482,7 @@ TEST_CASE(products_that_write_codes_give_the_casts_codes_for_any_prediction) {
 // row, weight [out][in]), for both gradient formats, with rows that do not fill the last stage, several splits and
 // one split, against the exact sums and against the emulated product.
 TEST_CASE(gradient_products_with_scale_slack_keep_a_scale_that_is_large_enough) {
+    test::skip_without_sm120_instructions("native FP8");
     // extensions.fp8_scaling: tensor_sticky (gpu_api.h, spc_fp8_linear_backward_input_masked_codes_slack). For every
     // prediction the shift that comes back is the prediction when it lies 0 to slack binades above the tensor's own
     // shift, else the tensor's shift plus slack / 2, and the codes are the cast's codes of the bf16 product at that
@@ -569,6 +578,7 @@ TEST_CASE(gradient_products_with_scale_slack_keep_a_scale_that_is_large_enough) 
 }
 
 TEST_CASE(the_fp8_weight_gradient_is_the_exact_sum_rounded_once_and_the_emulated_product_up_to_order) {
+    test::skip_without_sm120_instructions("native FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     gpu::linear_reserve_reduction_workspace(device);

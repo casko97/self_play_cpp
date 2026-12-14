@@ -15,6 +15,7 @@
 #include "gpu/reference/fp8_reference.hpp"
 #include "gpu/slot_encoder_layout.hpp"
 #include "tests/harness/test_harness.hpp"
+#include "tests/gpu/sm120_only.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -81,6 +82,7 @@ std::vector<uint16_t> device_rounded(gpu::Device &device, const std::vector<uint
 // ---- the rounding of a tensor
 
 TEST_CASE(a_tensor_is_rounded_like_the_host_reference_at_every_size_and_range) {
+    test::skip_without_sm120_instructions("FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     uint32_t seed = 100;
@@ -106,6 +108,7 @@ TEST_CASE(a_tensor_is_rounded_like_the_host_reference_at_every_size_and_range) {
 }
 
 TEST_CASE(every_bf16_value_of_the_formats_range_is_rounded_like_the_host_reference) {
+    test::skip_without_sm120_instructions("FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     for (int format : {SPC_FP8_E4M3, SPC_FP8_E5M2}) {
@@ -143,6 +146,7 @@ TEST_CASE(every_bf16_value_of_the_formats_range_is_rounded_like_the_host_referen
 }
 
 TEST_CASE(the_scale_follows_the_largest_magnitude_and_special_tensors_stay_as_they_are) {
+    test::skip_without_sm120_instructions("FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     for (int format : {SPC_FP8_E4M3, SPC_FP8_E5M2}) {
@@ -551,6 +555,7 @@ std::vector<float> host_pooled(const EncoderProblem &problem, const std::vector<
 }
 
 TEST_CASE(the_encoder_rounds_its_second_layer_input_to_e4m3_and_multiplies_what_it_stores) {
+    test::skip_without_sm120_instructions("FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     uint32_t seed = 40;
@@ -613,6 +618,7 @@ TEST_CASE(the_encoder_rounds_its_second_layer_input_to_e4m3_and_multiplies_what_
 // the order of the float32 sums (one m16n8k32 product where the emulation does two m16n8k16). The backward pass
 // from stored codes gives the emulation's gradients bit for bit.
 TEST_CASE(the_native_encoder_forward_multiplies_the_emulations_values_on_the_fp8_tensor_cores) {
+    test::skip_without_sm120_instructions("FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     uint32_t seed = 70;
@@ -663,6 +669,7 @@ TEST_CASE(the_native_encoder_forward_multiplies_the_emulations_values_on_the_fp8
 // product on the FP8 tensor cores give, for the same forward pass, the gradients the emulation gives (the gradient
 // rounded in place at the tensor's scale, then the bf16 kernels), bit for bit, in both gradient formats.
 TEST_CASE(the_native_encoder_backward_gives_the_emulations_gradients_bit_for_bit) {
+    test::skip_without_sm120_instructions("FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     uint32_t seed = 90;
@@ -691,6 +698,7 @@ TEST_CASE(the_native_encoder_backward_gives_the_emulations_gradients_bit_for_bit
 // multiple of the kernel's 16 (and blocks whose groups get different numbers of work items, or none), a fifth of the
 // batch rows without valid slots.
 TEST_CASE(the_second_native_encoder_forward_kernel_gives_the_first_kernels_results_bit_for_bit) {
+    test::skip_without_sm120_instructions("FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     uint32_t seed = 130;
@@ -731,6 +739,7 @@ void set_valid_counts(EncoderProblem &problem, const std::vector<int> &counts) {
 //   (2) Dense problems: the weight gradients agree to float32 rounding (the ones rounded to bf16 within one bf16
 //       step, nearly all of them equal), and the second layer's, which the shared W2 kernel computes, is the same.
 TEST_CASE(the_second_native_encoder_backward_kernel_agrees_with_the_first) {
+    test::skip_without_sm120_instructions("FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     uint32_t seed = 110;
@@ -973,6 +982,7 @@ MxEncoderRun run_encoder_mx(gpu::Device &device, const EncoderProblem &problem, 
 //     weight gradient bit for bit (the W2 kernel decodes the same numbers), the others up to the order of GEMM3's
 //     float32 sums.
 TEST_CASE(the_block_scaled_encoder_multiplies_its_block_values) {
+    test::skip_without_sm120_instructions("FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     uint32_t seed = 110;
@@ -1060,6 +1070,7 @@ TEST_CASE(the_block_scaled_encoder_multiplies_its_block_values) {
 // with its barriers leaves the kernel running for good: a launch that has not ended after a minute fails the test
 // and ends the process, because nothing else stops such a kernel.
 TEST_CASE(the_second_native_encoder_backward_kernel_refills_its_row_queue) {
+    test::skip_without_sm120_instructions("FP8");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     const int width = 256, features = 10, slots = 16;

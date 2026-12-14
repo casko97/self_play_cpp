@@ -99,6 +99,11 @@ void linear_backward_input_f32(Device &device, const float *weight, int in_width
 void linear_backward_input_drelu_bf16(Device &device, const uint16_t *weight, int in_width, int out_width,
                                       const uint16_t *grad_out, const uint8_t *input_relu_mask, uint16_t *grad_in,
                                       int rows);
+// The same for a grad_out whose rows lie grad_out_row_stride values apart (out_width columns of a wider row-major
+// buffer: one of the shared network's two heads' gradients, which lie side by side); grad_out_row_stride >= out_width.
+void linear_backward_input_drelu_bf16_strided(Device &device, const uint16_t *weight, int in_width, int out_width,
+                                              const uint16_t *grad_out, int grad_out_row_stride,
+                                              const uint8_t *input_relu_mask, uint16_t *grad_in, int rows);
 
 // grad_weight[out_width][in_width] = grad_out^T @ in, rounded to bf16 (overwrites grad_weight)
 void linear_backward_weight_bf16(Device &device, const uint16_t *in, int in_width, int out_width,

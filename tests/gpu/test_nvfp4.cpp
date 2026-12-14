@@ -5,6 +5,7 @@
 #include "gpu/device.hpp"
 #include "gpu/reference/fp8_reference.hpp"
 #include "tests/harness/test_harness.hpp"
+#include "tests/gpu/sm120_only.hpp"
 
 #include <cmath>
 #include <random>
@@ -92,6 +93,7 @@ std::vector<uint16_t> spread_matrix(int rows, int columns, int stride, uint32_t 
 }  // namespace
 
 TEST_CASE(the_tensor_shift_puts_the_largest_block_scale_under_448) {
+    test::skip_without_sm120_instructions("NVFP4");
     for (int exponent = -40; exponent <= 40; ++exponent) {
         for (uint32_t mantissa : {0u, 1u, 0x40u, 0x7Fu}) {
             const uint32_t bits = (uint32_t) (exponent + 127) << 7 | mantissa;
@@ -111,6 +113,7 @@ TEST_CASE(the_tensor_shift_puts_the_largest_block_scale_under_448) {
 // tensor's scale, and every code the e2m1 value nearest to its value in the block's units. With fp8 codes asked for,
 // those are spc_fp8_cast_bf16_with_amax's.
 TEST_CASE(a_matrix_is_quantized_by_rows_to_the_nearest_values_of_its_blocks) {
+    test::skip_without_sm120_instructions("NVFP4");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     struct Shape {
@@ -186,6 +189,7 @@ TEST_CASE(a_matrix_is_quantized_by_rows_to_the_nearest_values_of_its_blocks) {
 // another seed others, and the rounding is unbiased: the mean of the stored values is the mean of the values (where
 // rounding to nearest would be off by a visible amount for values that all sit a third of the way between two codes).
 TEST_CASE(stochastic_rounding_picks_a_neighbour_and_keeps_the_mean) {
+    test::skip_without_sm120_instructions("NVFP4");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     const int rows = 512, columns = 256;
@@ -248,6 +252,7 @@ TEST_CASE(stochastic_rounding_picks_a_neighbour_and_keeps_the_mean) {
 // A weight in tiles of 16 x 16: one scale per tile from the tile's largest magnitude, the codes by rows and
 // transposed stand for the same values, and those are the nearest of the tile's grid.
 TEST_CASE(a_weight_is_quantized_in_tiles_and_both_layouts_hold_the_same_values) {
+    test::skip_without_sm120_instructions("NVFP4");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     for (auto [out_width, in_width] : {std::pair{128, 384}, std::pair{1024, 1152}}) {
@@ -303,6 +308,7 @@ TEST_CASE(a_weight_is_quantized_in_tiles_and_both_layouts_hold_the_same_values) 
 // or the input's ReLU mask): within one bf16 step of the sum written out on the host (the tensor cores add the
 // float32 terms in their own order), and the largest magnitude the kernel reports is that of its output.
 TEST_CASE(the_nvfp4_products_are_the_sums_of_the_decoded_operands) {
+    test::skip_without_sm120_instructions("NVFP4");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     struct Shape {
@@ -450,6 +456,7 @@ size_t not_neighbours(const std::vector<uint16_t> &bits, const std::vector<uint8
 }  // namespace
 
 TEST_CASE(the_products_that_write_nvfp4_codes_write_what_the_passes_would) {
+    test::skip_without_sm120_instructions("NVFP4");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     struct Shape {
@@ -564,6 +571,7 @@ TEST_CASE(the_products_that_write_nvfp4_codes_write_what_the_passes_would) {
 // The heads' gradient sum with its NVFP4 copy: the e5m2 codes are those of the kernel without the copy, and the NVFP4
 // values are grid neighbours of the bf16 sum that the same kernel writes when asked for bf16.
 TEST_CASE(the_heads_gradient_sum_writes_its_nvfp4_copy_beside_its_codes) {
+    test::skip_without_sm120_instructions("NVFP4");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     const int rows = 300, in_width = 256, out_a = 64, out_b = 96, stride = 160;
@@ -620,6 +628,7 @@ TEST_CASE(the_heads_gradient_sum_writes_its_nvfp4_copy_beside_its_codes) {
 // a product with it gives what the FP8 product gives for the same tensor, whose codes are then all NaN: the tensor
 // does not turn into numbers. (A NaN scale byte alone would not do: the tensor cores multiply by it as by a number.)
 TEST_CASE(a_tensor_that_is_not_finite_makes_its_products_what_the_fp8_products_make_of_it) {
+    test::skip_without_sm120_instructions("NVFP4");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     const int rows = 64, k_width = 128, n_width = 128;
@@ -674,6 +683,7 @@ TEST_CASE(a_tensor_that_is_not_finite_makes_its_products_what_the_fp8_products_m
 }
 
 TEST_CASE(the_nvfp4_entry_points_refuse_shapes_they_cannot_compute) {
+    test::skip_without_sm120_instructions("NVFP4");
     DeviceFixture fixture;
     gpu::Device &device = fixture.device;
     uint8_t *bytes = gpu::device_alloc<uint8_t>(device, 1 << 16, "bytes");

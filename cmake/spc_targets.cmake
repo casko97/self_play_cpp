@@ -43,7 +43,8 @@ function(spc_add_test name)
     set_tests_properties(${name} PROPERTIES
         LABELS "${ARG_LABELS}"
         TIMEOUT ${ARG_TIMEOUT}
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        SKIP_RETURN_CODE 77)  # test::SKIPPED_EXIT_CODE: every test case skipped (tests/harness/test_harness.hpp)
     # GPU tests take turns under `ctest -j`: some measure speed (the tensor-core peak test failed on the cluster
     # when another test shared the GPU), and one needs most of the GPU's memory (test_chunking).
     if("gpu" IN_LIST ARG_LABELS)
