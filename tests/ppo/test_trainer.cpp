@@ -7,6 +7,7 @@
 #include "ppo/policy_config.hpp"
 #include "ppo/trainer.hpp"
 #include "tests/harness/test_harness.hpp"
+#include "tests/gpu/sm120_only.hpp"
 #include "tests/wandb/fake_wandb_server.hpp"
 
 #include <algorithm>
@@ -656,6 +657,14 @@ TEST_CASE(bf16_heads_train_reproducibly_and_keep_their_precision) {
 // Muon's momentum in the first moments of the hidden matrices (their second moments zero), records its optimizer and
 // continues on a relaunch. The trainer state of an AdamW run (the setting extensions.optimizer=adamw until
 // 2026-12-01) is refused, and REFERENCE_DESIGN_OVERRIDES are config_set_reference_design's design.
+// The defaults train in FP8, which a GPU without the sm_120a code (an A100) refuses (policy_set_fp8): there the tests
+// of the defaults train them in bf16, as runs on such a GPU do.
+void train_in_bf16_where_fp8_is_missing(TrainerConfig &config) {
+    if (test::gpu_has_sm120_instructions()) return;
+    REQUIRE(config_apply_override(config, "extensions.fp8_emulation=disabled").has_value());
+    REQUIRE(config_apply_override(config, "extensions.fp8_kernels=emulated").has_value());
+}
+
 TEST_CASE(the_defaults_train_the_best_configuration_with_muon_reproducibly) {
     {
         TrainerConfig by_overrides, by_call;
@@ -678,6 +687,7 @@ TEST_CASE(the_defaults_train_the_best_configuration_with_muon_reproducibly) {
         for (const char *override_text : TINY_OVERRIDES) {
             REQUIRE(config_apply_override(config, override_text).has_value());
         }
+        train_in_bf16_where_fp8_is_missing(config);
         config.train.data_dir = dir;
         config.run_name = fs::path(dir).filename().string();
         ConfigResult valid = config_validate(config);
@@ -708,9 +718,14 @@ TEST_CASE(the_defaults_train_the_best_configuration_with_muon_reproducibly) {
     CHECK_EQ(metadata_value(*model, "design.head_precision"), "bfloat16");
     CHECK_EQ(metadata_value(*model, "design.shared_network"), "true");
     const std::string full_yaml = read_file(first_dir + "/config_full.yaml");
-    CHECK(full_yaml.find("  shared_network: true\n  fp8_emulation: all\n  fp8_gradient_format: e5m2\n"
-                         "  fp8_kernels: native\n  fp8_scaling: tensor_sticky\n  muon_momentum: 0.98\n")
-          != std::string::npos);
+    if (test::gpu_has_sm120_instructions()) {
+        CHECK(full_yaml.find("  shared_network: true\n  fp8_emulation: all\n  fp8_gradient_format: e5m2\n"
+                             "  fp8_kernels: native\n  fp8_scaling: tensor_sticky\n  muon_momentum: 0.98\n")
+              != std::string::npos);
+    } else {
+        CHECK(full_yaml.find("  shared_network: true\n  fp8_emulation: disabled\n") != std::string::npos);
+        CHECK(full_yaml.find("  muon_momentum: 0.98\n") != std::string::npos);
+    }
     CHECK(full_yaml.find("optimizer") == std::string::npos);
 
     // Muon's momentum in the first moments of the hidden matrices, their second moments zero
@@ -856,6 +871,7 @@ TEST_CASE(a_shared_network_trains_reproducibly_and_keeps_its_one_backbone) {
 // config_full.yaml only; and because it changes how the passes compute and not which tensors there are, a run
 // resumes with another mode and a model file loads into a run without the emulation.
 TEST_CASE(the_fp8_emulation_trains_reproducibly_in_every_mode_and_keeps_the_model_format) {
+    test::skip_without_sm120_instructions("FP8 training");
     auto fastest_design = [](const std::string &dir, const char *emulation, const char *gradient_format = "e5m2") {
         TrainerConfig config = tiny_config(dir);
         for (const char *assignment : {"policy.backbone_activation=relu", "extensions.encoder_norm=rms_norm",
@@ -1025,6 +1041,7 @@ TEST_CASE(the_default_fp8_scaling_lets_gradient_scales_stay_with_a_native_trunk_
 // the model is another one than the per-tensor FP8 run's. The tiny configuration with a hidden width of 128: the
 // products' k steps are 128 values.
 TEST_CASE(the_nvfp4_trunk_trains_reproducibly) {
+    test::skip_without_sm120_instructions("NVFP4 training");
     auto nvfp4_design = [](const std::string &dir, const char *scaling) {
         TrainerConfig config = tiny_config(dir);
         for (const char *assignment : {"policy.backbone_activation=relu", "extensions.encoder_norm=rms_norm",
@@ -1102,6 +1119,10 @@ TEST_CASE(a_run_says_whether_executors_run_its_workers_and_which_fp8_scales_it_u
     CHECK(!has(pinned_threads, executor_text));
     CHECK(!has(pinned_threads, help_text));
 
+    if (!test::gpu_has_sm120_instructions()) {
+        test::note("the FP8 runs below need the sm_120a code: not run on this GPU");
+        return;
+    }
     const std::string fp8_design = "policy.backbone_activation=relu extensions.encoder_norm=rms_norm policy.fp32_heads=false "
                                    "train.tf32=true extensions.shared_network=true extensions.fp8_emulation=all";
     const char *sticky_text = "FP8 scales: one per tensor; the trunk's gradient scales stay while they are at most two "

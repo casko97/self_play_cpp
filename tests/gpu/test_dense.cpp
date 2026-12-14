@@ -715,6 +715,19 @@ const LayerShape HEAD_SECOND_LAYER_SHAPES[] = {{7, 256, 12},     {7, 256, 1},   
 // Error of a bf16 result against the exact sum of a product, over what is allowed: half a bf16 step of the larger
 // of the two (the rounding) plus 4e-6 of the sum of the terms' magnitudes (what the float32 accumulation on the
 // tensor cores may lose; the largest measured loss is about 1e-6 of it).
+// The exactness this file checks (cuBLASLt's products exactly rounded, a fused plan's bits those of the separate
+// steps) was measured on sm_120 GPUs (RTX 5090, RTX PRO 6000), whose kernels cuBLASLt picks. On another GPU (the
+// A100 of Berzelius, job 18705456, 2026-12-14) it picks other kernels: some products are off by a few bf16 steps of
+// their output (up to 1.8e-3 of the sum of the terms' magnitudes, the value head at 16,384 rows), and fused and
+// separate plans differ in a few values in a hundred thousand. There (user, 2026-12-14) the figures are notes and
+// a product must be within the bound of products that are not required exact: 10 % of the sum of the terms'
+// magnitudes, i.e. the product, up to sums in bf16 precision.
+bool exact_gpu() {
+    static const bool exact = test::gpu_has_sm120_instructions();
+    return exact;
+}
+constexpr double NOT_EXACT_BOUND = 0.1;  // of the sum of the terms' magnitudes
+
 double bf16_error_over_allowed(uint16_t result_bits, double sum, double magnitude) {
     const double result = bf16_bits_to_f32(result_bits);
     const double largest = std::max({std::fabs(result), std::fabs(sum), 1e-30});
@@ -816,12 +829,14 @@ void check_forward_against_float64(gpu::Device &device, LayerShape shape, bool r
                            "error {:.2f} of the rounding allowance ({:.1e} of the sum of the terms' magnitudes){}",
                            shape.rows, shape.in_width, shape.out_width, relu ? " with ReLU" : "",
                            f32_sums ? " (float32 partial sums only)" : "", exact, sampled, worst, worst_over_magnitude,
-                           expect_exact ? "" : "; exactness not required at this size"));
-    if (expect_exact) {
+                           expect_exact && exact_gpu() ? ""
+                           : expect_exact          ? "; exactness not required on this GPU"
+                                                   : "; exactness not required at this size"));
+    if (expect_exact && exact_gpu()) {
         CHECK(worst <= 1.0);
         CHECK(exact * 100 >= sampled * 95);
     } else {
-        CHECK(worst_over_magnitude <= 0.1);  // the product, up to sums in bf16 precision
+        CHECK(worst_over_magnitude <= NOT_EXACT_BOUND);  // the product, up to sums in bf16 precision
     }
 }
 
@@ -831,14 +846,7 @@ constexpr int NARROW_FORWARD_EXACT_FROM_ROWS = 4099;
 
 TEST_CASE(the_forward_products_of_a_bf16_head_are_the_rounded_float64_products) {
     DeviceFixture fixture;
-    // Measured exact at every size on the RTX 5090. On another GPU (the A100) cuBLASLt picks other kernels for small
-    // batches: at 96 x 1024 -> 256 an A100 rounded 738 of 873 outputs exactly, worst 2.98 of the allowance (job
-    // 18704964, 2026-12-14). There exactness is required from the trainer's batch sizes on.
-    const bool small_batches_exact = gpu::device_has_sm120_instructions(fixture.device);
-    for (LayerShape shape : HEAD_FIRST_LAYER_SHAPES) {
-        check_forward_against_float64(fixture.device, shape, true,
-                                      small_batches_exact || shape.rows >= NARROW_FORWARD_EXACT_FROM_ROWS);
-    }
+    for (LayerShape shape : HEAD_FIRST_LAYER_SHAPES) check_forward_against_float64(fixture.device, shape, true, true);
     for (LayerShape shape : HEAD_SECOND_LAYER_SHAPES) {
         const bool expect_exact = shape.out_width == 1 || shape.rows < 32 || shape.rows >= NARROW_FORWARD_EXACT_FROM_ROWS;
         check_forward_against_float64(fixture.device, shape, false, expect_exact);
@@ -925,7 +933,7 @@ void check_drelu_epilogue(gpu::Device &device, LayerShape shape) {
     }
     CHECK(kept * 4 > expected.size() && kept * 4 < expected.size() * 3);
     const std::vector<uint16_t> fused_host = gpu::device_download(device, fused, rows * in_width);
-    if (shape.out_width > 16) {
+    if (shape.out_width > 16 && exact_gpu()) {
         CHECK_ARRAY_EQ(fused_host, expected);
         return;
     }
@@ -948,15 +956,21 @@ void check_drelu_epilogue(gpu::Device &device, LayerShape shape) {
             sum += term;
             magnitude += std::fabs(term);
         }
-        CHECK(bf16_error_over_allowed(fused_host[index], sum, magnitude) <= 1.0);
-        CHECK(bf16_error_over_allowed(expected[index], sum, magnitude) <= 1.0);
+        if (exact_gpu()) {
+            CHECK(bf16_error_over_allowed(fused_host[index], sum, magnitude) <= 1.0);
+            CHECK(bf16_error_over_allowed(expected[index], sum, magnitude) <= 1.0);
+        } else {
+            CHECK(std::fabs(bf16_bits_to_f32(fused_host[index]) - sum) <= NOT_EXACT_BOUND * magnitude);
+            CHECK(std::fabs(bf16_bits_to_f32(expected[index]) - sum) <= NOT_EXACT_BOUND * magnitude);
+        }
     }
     if (differing > 0) {
-        test::note(std::format("{} x {} <- {}: {} of {} values of the masked input gradient differ from cublasGemmEx "
-                               "(one bf16 step, both within the rounding of the exact sum)",
-                               shape.rows, shape.in_width, shape.out_width, differing, expected.size()));
+        test::note(std::format("{} x {} <- {}: {} of {} values of the masked input gradient differ from cublasGemmEx{}",
+                               shape.rows, shape.in_width, shape.out_width, differing, expected.size(),
+                               exact_gpu() ? " (one bf16 step, both within the rounding of the exact sum)"
+                                           : " (this GPU: both within the bound of products not required exact)"));
     }
-    CHECK(differing * 20000 <= expected.size());  // at most 50 per million
+    if (exact_gpu()) CHECK(differing * 20000 <= expected.size());  // at most 50 per million
 }
 
 // The masked input gradient of a bf16 layer from the FP8 product kernel's tiles with bf16 operands
@@ -1562,6 +1576,10 @@ std::tuple<size_t, size_t, size_t> check_side_by_side_first_layers(gpu::Device &
     size_t forward_differing = 0, weight_differing = 0, first_choice_differing = 0;
     uint32_t forward_steps = 0, weight_steps = 0, bias_steps = 0;
     double forward_worst = 0.0, weight_worst = 0.0, bias_worst = 0.0;
+    double worst_over_magnitude = 0.0;  // the largest difference over its magnitude bound, of all three products
+    auto over_magnitude = [](uint16_t a, uint16_t b, double magnitude) {
+        return std::fabs(bf16_bits_to_f32(a) - bf16_bits_to_f32(b)) / std::max(magnitude, 1e-30);
+    };
     for (int head = 0; head < 2; ++head) {
         const size_t first = head == 0 ? 0 : (size_t) width_a, width = head == 0 ? (size_t) width_a : (size_t) width_b;
         // The head's own products: its weight rows and bias, and its gradient columns without gaps. The forward
@@ -1592,6 +1610,7 @@ std::tuple<size_t, size_t, size_t> check_side_by_side_first_layers(gpu::Device &
                 const double magnitude = std::fabs(bf16_bits_to_f32(bias[first + column])) +
                                          input_row_norms[row] * weight_row_norms[first + column];
                 forward_worst = std::max(forward_worst, bf16_difference_over_allowed(joint, own, magnitude));
+                worst_over_magnitude = std::max(worst_over_magnitude, over_magnitude(joint, own, magnitude));
             }
         }
         for (size_t out = 0; out < width; ++out) {
@@ -1603,6 +1622,7 @@ std::tuple<size_t, size_t, size_t> check_side_by_side_first_layers(gpu::Device &
                 weight_steps = std::max(weight_steps, bf16_steps_apart(joint, own));
                 const double magnitude = gradient_column_norms[first + out] * input_column_norms[column];
                 weight_worst = std::max(weight_worst, bf16_difference_over_allowed(joint, own, magnitude));
+                worst_over_magnitude = std::max(worst_over_magnitude, over_magnitude(joint, own, magnitude));
             }
         }
         for (size_t column = 0; column < width; ++column) {
@@ -1611,6 +1631,7 @@ std::tuple<size_t, size_t, size_t> check_side_by_side_first_layers(gpu::Device &
             // a bias gradient's terms: the gradient's column (the norm of ones is sqrt(rows))
             const double magnitude = gradient_column_norms[first + column] * std::sqrt((double) row_count);
             bias_worst = std::max(bias_worst, bf16_difference_over_allowed(joint, own, magnitude));
+            worst_over_magnitude = std::max(worst_over_magnitude, over_magnitude(joint, own, magnitude));
         }
     }
     test::note(std::format("{} x {} -> {} + {}: the product over both heads differs from the heads' own in {} of {} "
@@ -1620,9 +1641,14 @@ std::tuple<size_t, size_t, size_t> check_side_by_side_first_layers(gpu::Device &
                            rows, in_width, width_a, width_b, forward_differing, row_count * both, weight_differing,
                            both * in, forward_steps, weight_steps, forward_worst, weight_worst, bias_steps, bias_worst,
                            first_choice_differing));
-    CHECK(forward_worst <= 1.0);
-    CHECK(weight_worst <= 1.0);
-    CHECK(bias_worst <= 1.0);
+    if (exact_gpu()) {
+        CHECK(forward_worst <= 1.0);
+        CHECK(weight_worst <= 1.0);
+        CHECK(bias_worst <= 1.0);
+    } else {
+        test::note(std::format("this GPU: largest difference {:.1e} of its magnitude bound", worst_over_magnitude));
+        CHECK(worst_over_magnitude <= NOT_EXACT_BOUND);
+    }
     return {row_count * both, forward_differing, weight_differing};
 }
 
@@ -1817,8 +1843,10 @@ TEST_CASE(the_relu_trunk_products_hold_at_the_production_batch_size) {
             DeviceFixture fixture;
             check_side_by_side_first_layers(fixture.device, both_heads.rows, both_heads.in_width, 256, 256);
         }
-        DeviceFixture fixture;
-        check_heads_kernels_on_strided_rows(fixture.device, {both_heads.rows, both_heads.in_width, 256, 256});
+        if (test::gpu_has_sm120_instructions()) {  // the TMA product kernels of fp8_gemm.cu
+            DeviceFixture fixture;
+            check_heads_kernels_on_strided_rows(fixture.device, {both_heads.rows, both_heads.in_width, 256, 256});
+        }
     }
     for (LayerShape shape : production_shapes) {
         if (shape.out_width >= 64) {

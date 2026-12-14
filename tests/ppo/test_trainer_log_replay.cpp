@@ -14,6 +14,7 @@
 #include "ppo/trainer.hpp"
 #include "sim/sim_api.h"
 #include "tests/harness/test_harness.hpp"
+#include "tests/gpu/sm120_only.hpp"
 #include "tests/replay/replay_store_test_util.hpp"
 
 #include <algorithm>
@@ -338,12 +339,21 @@ TEST_CASE(the_budget_counts_the_replay_rows) {
 // with log replay beside self-play, only starts on the road, the route's end as a truncation, the replay ego's goals 35 to
 // 350 m apart, and red lights counted by lane; since 2026-12-08 with a replay ego whose top speed covers its log (run
 // k_0151_1000's). They train reproducibly bit for bit; only the store and its datasets' weights are the test's.
+// The defaults train in FP8, which a GPU without the sm_120a code (an A100) refuses (policy_set_fp8): there the tests
+// of the defaults train them in bf16, as runs on such a GPU do.
+void train_in_bf16_where_fp8_is_missing(TrainerConfig &config) {
+    if (test::gpu_has_sm120_instructions()) return;
+    REQUIRE(config_apply_override(config, "extensions.fp8_emulation=disabled").has_value());
+    REQUIRE(config_apply_override(config, "extensions.fp8_kernels=emulated").has_value());
+}
+
 TEST_CASE(the_defaults_train_with_log_replay_and_red_lights_by_lane_reproducibly) {
     auto defaults = [](const std::string &dir) {
         TrainerConfig config;
         for (const char *override_text : TINY_OVERRIDES) {
             REQUIRE(config_apply_override(config, override_text).has_value());
         }
+        train_in_bf16_where_fp8_is_missing(config);
         config.extensions.log_replay_store_dir = training_store().directory;
         config.extensions.log_replay_dataset_weights = "nurec=1,synthetic=1";
         config.train.data_dir = dir;
@@ -366,6 +376,7 @@ TEST_CASE(the_defaults_train_with_log_replay_and_red_lights_by_lane_reproducibly
                              "  log_replay_truncate_at_route_end: true\n", "  log_replay_top_speed_covers_log: true\n",
                              "  log_replay_min_goal_spacing: 35.0\n", "  log_replay_max_goal_spacing: 350.0\n",
                              "  red_light_rule: lanes\n"}) {
+        if (std::string_view(line) == "  fp8_kernels: native\n" && !test::gpu_has_sm120_instructions()) continue;
         if (full_yaml.find(line) == std::string::npos) test::note(std::format("config_full.yaml has no \"{}\"", line));
         CHECK(full_yaml.find(line) != std::string::npos);
     }
@@ -390,6 +401,7 @@ TEST_CASE(the_human_pose_reward_trains_reproducibly_with_each_kind_of_value_head
         for (const char *override_text : TINY_OVERRIDES) {
             REQUIRE(config_apply_override(config, override_text).has_value());
         }
+        train_in_bf16_where_fp8_is_missing(config);
         if (inputs != nullptr) {
             REQUIRE(config_apply_override(config, "env.human_pose_reward=0.02").has_value());
             REQUIRE(config_apply_override(config, std::format("env.human_pose_critic_inputs={}", inputs)).has_value());
