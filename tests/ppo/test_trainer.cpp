@@ -114,6 +114,8 @@ BinaryRun run_trainer_binary(const std::string &data_dir, const std::string &ext
         for (const char *override_text : REFERENCE_DATA_OVERRIDES) command += std::format(" {}", override_text);
     } else {
         command += " extensions.log_replay=false";
+        // the defaults train in FP8, which a GPU without the sm_120a code refuses (train_in_bf16_where_fp8_is_missing)
+        if (!test::gpu_has_sm120_instructions()) command += " extensions.fp8_emulation=disabled extensions.fp8_kernels=emulated";
     }
     for (const char *override_text : TINY_OVERRIDES) command += std::format(" {}", override_text);
     const std::string log_path = data_dir + "_binary.log";
