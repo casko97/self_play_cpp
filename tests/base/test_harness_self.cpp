@@ -22,9 +22,13 @@ TEST_CASE(write_golden_file_replaces_the_file) {
     const std::string path = (directory / "golden.txt").string();
     test::write_golden_file(path, "a longer first version\n");
     test::write_golden_file(path, std::string_view("second\0bytes", 12));
-    std::ifstream file(path, std::ios::binary);
-    std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    CHECK_EQ(content, std::string("second\0bytes", 12));
+    {
+        // closed before the removal: on NFS (Berzelius's /proj) a removed file that is still open stays behind as a
+        // hidden .nfs file and the directory cannot be removed
+        std::ifstream file(path, std::ios::binary);
+        std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        CHECK_EQ(content, std::string("second\0bytes", 12));
+    }
     CHECK(!std::filesystem::exists(path + ".writing"));
     std::filesystem::remove_all(directory);
 }
