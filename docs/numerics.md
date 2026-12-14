@@ -27,6 +27,13 @@ that number:
 - Bit-identity with the PyTorch goldens holds only on the GPU model that made them (RTX 5090): on another model cuBLAS
   picks other kernels and the fused kernels partition rows by the SM count. The parity tests know the GPU
   (`golden::gpu_name()`) and use tolerances elsewhere.
+- **The simulator's trace goldens need glibc's libm of the dev PC and kesai (Ubuntu, glibc 2.39) and AVX-512.** The
+  simulator calls libm's float functions. On Berzelius (RHEL 8, glibc 2.28) `sinf`, `cosf`, `tanf` and `sincosf`
+  give other last bits (`acosf`, `atanf`, `atan2f`, `expf`, `logf`, `powf`, `hypotf`, `fmodf` agree; a fingerprint
+  of each over 2^20 inputs, 2026-12-14), and the trajectories drift from there: there the trace, replay and
+  co-simulation parity tests fail in last bits while every other CPU test passes. Accepted (user, 2026-12-14: option
+  "accept it" over shipping glibc 2.39's trig functions in the simulator): runs on Berzelius are valid but not
+  bit-identical with kesai's, and the exact tests count only on a machine with that libm and AVX-512.
 
 ### 7.2 cuBLAS and cuBLASLt with bf16
 

@@ -200,6 +200,10 @@ that number:
   4.3), and the CARLA jobs tell a run trained up to them the Lincoln's 0.83 rad and 7 m/s² of cornering, as `k_0168_1000` was told
   by name (`eval/README.md`, "The car's steering and lateral limits"). The run is `k_0169_2000`. What spoke for 168: on AlpaSim the
   two runs with the rear axle had 33 km per at-fault incident, the others 13, and `k_0164_1000` gets stuck on Town13's narrow roads.
+- **Berzelius need not be bit-identical with kesai** (2026-12-14, to the finding that glibc 2.28's `sinf`, `cosf`,
+  `tanf` and `sincosf` give other last bits than the goldens' glibc 2.39, and the choice between accepting it and
+  shipping glibc 2.39's trig functions in the simulator: "ok, lets go for option 1 then"). The exact trace parity tests
+  fail there in last bits and that is expected; every other CPU test must pass (`docs/numerics.md` section 7.1).
 - **The longest6 v2 job asks for what it uses** (2026-12-09, after the Town13 try-outs had shown 0 MiB on the GPUs
   and the user had seen a pending longest6 v2 job wait for 8 of them: "I see that longest6 v2 eval still requests 8
   GPUs why is that?"; to the measurement without a GPU: "ok so update the longest6 eval script for future runs so
