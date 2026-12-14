@@ -308,18 +308,18 @@ into `docs/history/` (search the folder for the title).
 Running:
 
 - **`k_0169_2000`, the first run of the new defaults** (user, 2026-12-14: "Ok make 168 the default + 163"): `k_0163_1000`'s wrecks
-  and cars with `k_0168_1000`'s car. Jobs 15248 (check), 15249, 15250 to 15252; 15245 is `k_0168_1000`'s last AlpaSim evaluation.
+  and cars with `k_0168_1000`'s car, the code of 6f81515. Its check passed (job 15248); queued since 2026-12-14: 15249 and, behind
+  it, 15250 to 15252 (longest6 v2, Town13, AlpaSim).
   What to read: `docs/history/vehicle_dynamics.md`, its last section. `README.md`'s numbers follow the run.
 
 Open, the newest first:
 
-- **`spc_alpasim`'s crash** (jobs 14696, 15193): fixed, uncommitted; older trees can still crash. Same file.
 - **Town13's junctions entered in the wrong lane** end 18 of `k_0163_1000`'s 38 unfinished runs; no goals by lane for now
   (user, 2026-12-13). `docs/history/town13_val.md`, "Blocked turns".
 - **Town13's stop signs: `COSIM_STOP_SIGN_LANE_LINES`, on by default** (user, 2026-12-11: "Fix it."; 110f846). With it
   0.062 signs run per km (job 15068) against 0.120; 13 of the 22 at two signs that book every normal stop. Open: in 5 the
   ego rolls through at 0.4 to 0.7 m/s. `docs/history/town13_val.md`, "Stop signs".
-- **CARLA shows bicycles unpadded (`COSIM_TWO_WHEELER_SIZE_PAD_M`, the server's default 0, uncommitted); the ego still
+- **CARLA shows bicycles unpadded (`COSIM_TWO_WHEELER_SIZE_PAD_M`, the server's default 0, 14d0600); the ego still
   waits behind standing ones** (user, 2026-12-11; Town13 job 15018, seed 0). It passed a riding pair at once where
   padded it followed 35 s, but 0.16 to 0.88 m from the true box (padded 1.3 to 2.2 m); behind a standing pair it
   stood about 100 s while oncoming cars left 30 s gaps, padded or not. Scratch tree `trees/bike_pad`: the user's to

@@ -132,6 +132,8 @@ def test_the_cpp_server_drives_the_golden_route_like_the_reference(tmp_path, mon
     monkeypatch.setenv("COSIM_SERVER_BINARY", os.environ["SPC_COSIM_SERVER"])
     monkeypatch.setenv("COSIM_TOWN_BIN_DIR", str(EVAL_ROOT.parent / "maps" / "carla"))  # the repository's maps/
     monkeypatch.setenv("COSIM_TELEMETRY", str(tmp_path / "telemetry"))
+    # the reference pads a two-wheeler as a walker; the server's own default is the true box
+    monkeypatch.setenv("COSIM_TWO_WHEELER_SIZE_PAD_M", "0.8")
     expected = {}
     for line in (GOLDEN_DIR / "lb1_expected.txt").read_text().splitlines():
         tokens = line.split()

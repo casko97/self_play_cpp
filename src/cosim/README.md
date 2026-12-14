@@ -163,7 +163,7 @@ gets hit), with two small runs (the reference design; the second design with bf1
   action, value, entropy and probabilities within 2e-5 relative, pool winners equal (`test_cosim_policy`). With the
   network in place, the pedals over the golden route are the reference's within 1e-7, in process and through the
   agent's link into the real `spc_cosim_server` (`the_network_drives_the_golden_route_like_the_reference`,
-  `eval/tests/cosim/test_server_link.py`).
+  `eval/tests/cosim/test_server_link.py`; both pad the two-wheeler as the reference does, not as the server's default).
 - **A CaRL-reward run** (`env.reward_mode carl`, `sim/README.md`): the shadow env keeps the run's reward mode, so its
   rows end in the value head's own nine columns and the network loads with the run's `critic_head.value_inputs.weight`
   (`src/policy/README.md`); the actor never reads them (logits bit for bit those of the network without them), the

@@ -192,7 +192,7 @@ model in your plan even though it is so cheap. Why?"
   | `k_0165_1000`, steering limit | 16.3 | 2, 3 | 11.7 | 13 |
   | `k_0166_1000`, hidden answer (without the correction) | 9.0 (8.0) | 5, 4 (7, 3) | 6.8 (6.7) | 8 (9) |
   | `k_0167_1000`, lateral limit, swerves, grip | 20.6 | 4, 0 | 8.2 | 10 |
-  | `k_0168_1000`, all | 27.4 | 1, 2 | 13.7 | 10 |
+  | `k_0168_1000`, all (without the correction) | 27.4 (13.6) | 1, 2 (4, 2) | 13.7 (10.2) | 10 (11) |
 
   The five tight right turns all pass (`k_0164_1000` 5 of 5; `k_0168_1000` 4, the fifth left the corridor; `k_0151_1000` 0,
   `k_0162_1000` 3). The score also counts the scenes that leave the corridor, of which the baseline happened to have the fewest, so it
@@ -206,8 +206,11 @@ model in your plan even though it is so cheap. Why?"
   progress: -1.6 +- 0.3 points on nuPlan reactive, 3 % less way in self-play.
   *Without our driver's correction* AlpaSim gives it 0.9423 against 0.9468 with it (-0.005 +- 0.005; 8 scenes better, 12 worse).
   In three runs trained on the reference's car the correction was worth 0.016 (`k_0129_1000`), 0.008 (`k_0132_1000`) and 0.019
-  (`k_0146_1000`). So the policy seems to make up for part of AlpaSim's car by itself, which is what the option is for; one
-  run does not prove it. The same comparison for `k_0168_1000` is job 15245's.
+  (`k_0146_1000`). `k_0168_1000`, the other run with the hidden answer, has 0.9516 against 0.9613 (job 15245, 2026-12-14: -0.010 +-
+  0.006; 4 scenes better, 12 worse) and 6 at-fault incidents against 3, the three more at the road edge. So the aim, the score of
+  the corrected commands without the correction, is not shown to be reached: the two runs lose 0.007 +- 0.004 without it, the
+  three on the reference's car 0.014 +- 0.004, and the 0.007 +- 0.006 between them may be chance. The correction stays on in our
+  AlpaSim evaluation. (`raw_pairs.py`, `raw_pairs2.py`)
 - **The wider limits are hardly used.** `k_0167_1000` has the best reactive nuPlan score of any run here, 0.9391, by a margin that
   says nothing (`k_0151_1000` 0.9382). On CARLA, where it is told 7 m/s² and may swerve, it hits as many vehicles per km as the
   baseline (0.51 against 0.49 on Town13, 0.25 against 0.22 on longest6 v2).
@@ -237,7 +240,7 @@ model in your plan even though it is so cheap. Why?"
 - **What happened to the jobs.** `k_0165_1000` and `k_0167_1000` were preempted in `low` once and three times and went on.
   `k_0167_1000` was evaluated on nuPlan twice that way: the same scores to the last digit in all 1,118 scenarios. Job 15193
   (`k_0168_1000` on AlpaSim, commands as they are) crashed (below); its repeat 15244 waited for a whole node and was replaced
-  by job 15245 on two GPUs of `rtx-01`.
+  by job 15245 on two GPUs of `rtx-01` (1 h 48 min).
 - **The crash of `spc_alpasim`** (jobs 14696, 2026-12-09, `rtx-00`, and 15193, `rtx-07`; 2 of 45 full evaluations). The user: "the
   crash might have been the faulty pcie connection on rtx-03 it crashes around once per week". That fits `k_0165_1000`'s first
   training, which ran there; these two ran elsewhere, and the defect was ours.
@@ -268,11 +271,19 @@ total setting so we need another training."
   tests passed on `jaeger-home`.
 - **The run:** the defaults with no setting named, seed 2000 (both candidates had 1000), 7 ranks, any node but `rtx-03`. Tree
   `experiments/scratch/trees/default_168` (the clone's `ea1f2cc` with `default_168.patch`: every uncommitted change of code,
-  tests and job scripts of that night, the other session's and the crash fix among them), scripts in
-  `experiments/scratch/default_168/`.
+  tests and job scripts of that night, the other session's and the crash fix among them; the user committed them the same night
+  as 6f81515, all 33 files byte for byte), scripts in `experiments/scratch/default_168/`.
 - **The jobs:** the check 15248 on `rtx-01` (build, three epochs of the defaults and what they record, CARLA's policy server with
   the told limits, `k_0151_1000`, `k_0163_1000` and `k_0168_1000` in the old and the new evaluation program, the whole suite); behind
   it the training 15249 with nuPlan and self-play; behind that longest6 v2 15250, Town13 15251 and AlpaSim 15252.
+- **The check passed** (16 min): no warning; three epochs at 2.8 to 3.1 M SPS on one GPU, whose recorded settings differ from
+  `k_0168_1000`'s in `wreck_clear_share` alone and from `k_0163_1000`'s in the ten car's options; CARLA's server took 7 m/s² of
+  braking, 0.83 rad and 7 m/s² of cornering; the three older runs had the same 251 lines of episode metrics in both programs;
+  111 tests passed, `eval_python_tests` skipped for want of a Python there (it needs `eval`'s environment). Run on
+  `jaeger-home` instead: everything that can run there passes, after one repair. The golden route through the real CARLA server
+  (`eval/tests/cosim/test_server_link.py`) had failed since 14d0600 (2026-12-11), which made the server show bicycles unpadded:
+  the test compares with the reference, which pads them, and now says so. Nobody had seen it, because the cluster skips the
+  Python tests and by hand this one is skipped unless `SPC_COSIM_SERVER` names the server.
 - **What to read in it:** AlpaSim's km per at-fault incident (33 with the rear axle, 13 without), Town13's narrow roads
   (`k_0164_1000` failed there, `k_0168_1000` did not) and its cars behind a turn (`k_0163_1000` passed 91 %), self-play's agents
   that leave the road (`k_0168_1000` had 31 in a million, the others 6 to 13).

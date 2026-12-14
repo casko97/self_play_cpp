@@ -152,6 +152,9 @@ of commit 449320c (job 13008, as job 13007 above; byte-identical too). More work
   the way driven over the scenes that touched the road edge or collided at fault. Leaving the corridor is no incident but costs
   the scene's score, so the two can part. The 400 scenes are about 82 km and held 2 to 10 such scenes in the runs since
   `k_0151_1000`, so one run's number is good to a factor of about 1.5: compare counts, over more than one run.
+- **An AlpaSim evaluation with code from before 6f81515 (2026-12-14) can die of a segmentation fault** when AlpaSim's renderer
+  fails on a scene's first frame (2 of 45 full evaluations, jobs 14696 and 15193). It says nothing about the model: submit it
+  again, or evaluate with newer code (`docs/history/vehicle_dynamics.md`, "The crash of `spc_alpasim`").
 - **AlpaSim's corridor verdict changed on 2026-12-04, with its checkout** (section 11: b04a6ad of the fork's branch
   `damiano/e2e-corridor-fix` in place of b52dbf2). A scene scores 0 when the ego leaves the corridor sideways
   (`left_corridor_laterally`, 4 m from the recorded path), and AlpaSim drops every step after the first one 4 m from

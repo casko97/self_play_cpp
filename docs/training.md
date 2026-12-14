@@ -121,11 +121,12 @@ doing the 4 ablations individually and a 5th one combining all"; all on by defau
   drawn from 4 m/s² up to that and told, four more actions swerve with 15 m/s³ (16 logits), and braking and cornering share the
   grip that the told braking limit stands for (`k_0167_1000`). Why: a dodge of 2 m takes 1.3 s with the reference's 4 m/s³ and
   4 m/s², 0.8 s with these.
-What came of them (`docs/history/vehicle_dynamics.md`, "What came of the five runs"; one seed each): no group moves a benchmark's
-score by more than two trainings differ anyway. The user made all of them, `k_0168_1000`'s car, defaults (section 4.3). The hidden
-answer has the clearest effect: nuPlan's comfort +2.4 and +2.6 points, 1.6 less progress, and AlpaSim without the correction
-0.9423 against 0.9468 with it. The rear axle passes the five tight turns and has 33 km per at-fault incident on AlpaSim, the runs
-without it 13. On Town13 a car with the wider limits corners above 5 m/s² for about a second an hour.
+What came of them (`docs/history/vehicle_dynamics.md`, "What came of the five runs"; one seed each): no group moves a
+benchmark's score by more than two trainings differ anyway. The user made all of them, `k_0168_1000`'s car, defaults
+(section 4.3). The hidden answer has the clearest effect: nuPlan's comfort +2.4 and +2.6 points, 1.6 less progress. It
+does not replace the correction on AlpaSim: 0.9423 without it against 0.9468 with it, `k_0168_1000` 0.9516 against 0.9613.
+The rear axle passes the five tight turns and has 33 km per at-fault incident on AlpaSim, the runs without it 13. On
+Town13 a car with the wider limits corners above 5 m/s² for about a second an hour.
 With a told limit the model has another input, so it is another model: its files load in the evaluations, which read the keys from
 the run's `config_full.yaml`. What each co-simulation tells such a run of its car is in `src/cosim/README.md`.
 
