@@ -1877,7 +1877,12 @@ TEST_CASE(the_relu_trunk_products_hold_at_the_production_batch_size) {
         }
     }
     // a bf16 head's first layer: its masked input gradient from the bf16-operand tiles (what the shared network's
-    // two-head kernel computes for each head) against cuBLASLt's
+    // two-head kernel computes for each head) against cuBLASLt's. The tiles are the TMA kernels of fp8_gemm.cu, which
+    // only sm_120 runs (elsewhere policy_backward_shared takes two cuBLASLt products instead)
+    if (!exact_gpu()) {
+        test::note("the bf16-operand TMA tiles need sm_120; skipped on this GPU");
+        return;
+    }
     DeviceFixture fixture;
     check_bf16_operand_product(fixture.device, {393216, 1024, 256});
 }

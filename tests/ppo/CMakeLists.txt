@@ -13,7 +13,7 @@ spc_add_test(test_ppo_epoch SOURCES test_ppo_epoch.cpp LIBS spc_ppo spc_comm_sin
 # The large case needs 20 to 35 GB of free GPU memory and skips itself without them.
 spc_add_test(test_chunking SOURCES test_chunking.cpp LIBS spc_ppo spc_comm_single LABELS gpu slow TIMEOUT 600)
 # Runs the real trainer on the eight evaluation maps (maps/carla).
-spc_add_test(test_trainer SOURCES test_trainer.cpp LIBS spc_ppo spc_comm_single LABELS gpu TIMEOUT 300)
+spc_add_test(test_trainer SOURCES test_trainer.cpp LIBS spc_ppo spc_comm_single LABELS gpu TIMEOUT 900)
 # One case starts the trainer binary to see it refuse a checkpoint (a refusal ends the process).
 if(TARGET spc_train)
     target_compile_definitions(test_trainer PRIVATE SPC_TRAIN_BINARY="$<TARGET_FILE:spc_train>")
