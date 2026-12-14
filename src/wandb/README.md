@@ -84,6 +84,7 @@ One run id belongs to one run folder. Before anything is sent to a run that alre
 | `eval_report.{hpp,cpp}` | The report of one result into its run (`spc_wandb report`): lock, refusals, the history line and the merged summary (pure functions), the posts, the read-back. |
 | `follower.{hpp,cpp}` | The trainer's side: starts `spc_wandb follow`, waits for "ready", reports the end, waits for the exit. |
 | `sigpipe.hpp` | Blocks SIGPIPE around writes to child processes that can end at any time. |
+| `spawn_close.hpp` | Closes every descriptor from a given one upwards in a spawned child: glibc's `posix_spawn_file_actions_addclosefrom_np` from 2.34 on, a `/proc/self/fd` listing before (RHEL 8 on Berzelius has 2.28). |
 
 ## Where the requests come from
 
@@ -118,6 +119,7 @@ If wandb changes these requests, the uploads fail with the server's answer in th
 |---|---|
 | `test_wandb_credentials` | netrc layouts, order of the key's places, file modes, that no error repeats a file's content |
 | `test_wandb_http` | what reaches a server and comes back (large bodies both ways), every failure of `curl` and of the network, SIGPIPE |
+| `test_wandb_spawn_close` | a spawned child keeps the descriptors below the given one and loses the rest, through the native call and the `/proc` listing |
 | `test_wandb_run_data` | settings typed as PyYAML types them (golden files `tests/golden/wandb/`, made by `tools/make_wandb_golden.py`), metrics lines, the run-time clock, summary |
 | `test_wandb_api` | the requests' bodies and the reading of the answers the real server gives; error sorting |
 | `test_wandb_uploader` | every line exactly once and in place through partial uploads, outages, lost answers, unusable lines; wrong folder refused; followers with and without a trainer; a follower waits out an outage at its start and ends with the run when the server never answers |

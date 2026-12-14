@@ -4,6 +4,7 @@
 #include "base/check.hpp"
 #include "io/file_util.hpp"
 #include "wandb/sigpipe.hpp"
+#include "wandb/spawn_close.hpp"
 
 #include <cerrno>
 #include <chrono>
@@ -115,7 +116,7 @@ std::expected<WandbFollower, std::string> wandb_follower_start(const WandbFollow
     posix_spawn_file_actions_adddup2(&actions, ready_write, follower_ready_fd);
     // The trainer's other descriptors (devices, sockets of the MPI and NCCL libraries, its own files) are none of
     // the follower's business, and one of them held open by it could keep a peer waiting.
-    posix_spawn_file_actions_addclosefrom_np(&actions, follower_ready_fd + 1);
+    spawn_actions_close_from(&actions, follower_ready_fd + 1);
     pid_t child = -1;
     int spawn_error = ::posix_spawn(&child, settings.program.c_str(), &actions, nullptr, arguments.data(), environ);
     posix_spawn_file_actions_destroy(&actions);

@@ -3,6 +3,7 @@
 
 #include "io/file_util.hpp"
 #include "wandb/sigpipe.hpp"
+#include "wandb/spawn_close.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -190,7 +191,7 @@ std::expected<HttpResponse, HttpFailure> http_post_json(const HttpClient &client
     posix_spawn_file_actions_adddup2(&actions, pipes.error.write_end, 2);
     posix_spawn_file_actions_adddup2(&actions, pipes.body.read_end, 3);
     // nothing else of this process is curl's business
-    posix_spawn_file_actions_addclosefrom_np(&actions, 4);
+    spawn_actions_close_from(&actions, 4);
     std::string program = client.curl_program;
     char option_no_curlrc[] = "-q";
     char option_config[] = "--config";

@@ -15,6 +15,7 @@ endfunction()
 
 spc_add_wandb_test(test_wandb_credentials LABELS cpu)
 spc_add_wandb_test(test_wandb_http LABELS cpu)
+spc_add_wandb_test(test_wandb_spawn_close LABELS cpu)
 spc_add_wandb_test(test_wandb_run_data LABELS cpu parity)
 spc_add_wandb_test(test_wandb_api LABELS cpu)
 spc_add_wandb_test(test_wandb_uploader LABELS cpu)
