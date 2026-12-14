@@ -496,14 +496,19 @@ TEST_CASE(a_run_trained_with_the_human_pose_reward_is_evaluated) {
     REQUIRE(result.rows.size() == trace.episodes.size());
     for (size_t row = 0; row < result.rows.size(); ++row) {
         const SimLogValues &values = result.rows[row].values;
-        REQUIRE(values.count == SIM_LOG_KEY_CAPACITY);
-        for (int key = SIM_LOG_KEY_CAPACITY - 14; key < SIM_LOG_KEY_CAPACITY - 6; ++key) {
+        // (the log ends with the human-pose keys: the vehicle-type keys behind them are off in evaluation)
+        int log_end = 0;
+        while (log_end < SIM_LOG_KEY_CAPACITY && std::string_view(sim_log_key_name(log_end)) != "human_pose_share") {
+            ++log_end;
+        }
+        ++log_end;
+        REQUIRE(values.count == log_end);
+        for (int key = log_end - 14; key < log_end - 6; ++key) {
             CHECK(!std::isnan(values.values[key]));  // the evaluation's keys
         }
-        for (int key = SIM_LOG_KEY_CAPACITY - 6; key < SIM_LOG_KEY_CAPACITY; ++key) {
+        for (int key = log_end - 6; key < log_end; ++key) {
             CHECK(std::isnan(values.values[key]));  // the CaRL mode's shares, and the option's keys in self-play
         }
-        CHECK(std::string_view(sim_log_key_name(SIM_LOG_KEY_CAPACITY - 1)) == "human_pose_share");
         for (const golden::EvalTraceField &field : trace.episodes[row].fields) {
             if (field.key == "seed") CHECK_EQ(std::to_string(result.rows[row].seed), field.value);
             if (field.key == "map_name") CHECK_EQ(result.rows[row].map_name, eval_map_name(field.value));

@@ -389,6 +389,50 @@ TEST_CASE(three_in_four_wrecks_leave_by_default_and_the_share_is_written_into_bo
     CHECK(config_to_yaml(config, true).find("  wreck_clear_share: 0.0\n") != std::string::npos);
 }
 
+// Vehicle types and rigs (ours, 2026-12-14; sim/README.md "Vehicle types and articulated rigs"): off by default in
+// training as in the simulator (generic only, spread 1, base ego inputs); the weights, the spread, the articulation limit
+// and the ego inputs are env keys that read back from a run's file
+TEST_CASE(the_vehicle_types_are_off_by_default_and_their_keys_read_back) {
+    TrainerConfig config;
+    const SimEnvConfig simulator;
+    CHECK_EQ(config.env.vehicle_weight_generic, 1.0);
+    for (double weight : {config.env.vehicle_weight_car, config.env.vehicle_weight_van, config.env.vehicle_weight_truck,
+                          config.env.vehicle_weight_bus, config.env.vehicle_weight_tractor_trailer}) {
+        CHECK_EQ(weight, 0.0);
+    }
+    CHECK_EQ(config.env.control_limit_scale_spread, simulator.control_limit_scale_spread);
+    CHECK_EQ(config.env.control_limit_scale_spread, 1.0);
+    CHECK_EQ(config.env.max_articulation_angle_rad, 1.22);
+    CHECK(config.env.obs_ego_inputs == SIM_EGO_INPUTS_BASE);
+    CHECK(config_to_yaml(config, true).find("  obs_ego_inputs: base\n") != std::string::npos);
+
+    for (const char *override : {"env.vehicle_weight_truck=0.5", "env.vehicle_weight_tractor_trailer=0.2",
+                                 "env.control_limit_scale_spread=1.5", "env.max_articulation_angle_rad=1.0",
+                                 "env.obs_ego_inputs=extended"}) {
+        ConfigResult applied = config_apply_override(config, override);
+        if (!applied) test::note(applied.error());
+        REQUIRE(applied.has_value());
+    }
+    CHECK(config.env.obs_ego_inputs == SIM_EGO_INPUTS_EXTENDED);
+    CHECK(!config_apply_override(config, "env.obs_ego_inputs=full").has_value());
+    CHECK(config.env.obs_ego_inputs == SIM_EGO_INPUTS_EXTENDED);  // a refused value changes nothing
+    ConfigResult valid = config_validate(config);
+    if (!valid) test::note(valid.error());
+    CHECK(valid.has_value());
+    TrainerConfig reloaded;
+    ConfigResult loaded = config_load_yaml_text(reloaded, config_to_yaml(config, true), "round trip");
+    if (!loaded) test::note(loaded.error());
+    REQUIRE(loaded.has_value());
+    CHECK_EQ(reloaded.env.vehicle_weight_truck, 0.5);
+    CHECK_EQ(reloaded.env.vehicle_weight_tractor_trailer, 0.2);
+    CHECK_EQ(reloaded.env.control_limit_scale_spread, 1.5);
+    CHECK_EQ(reloaded.env.max_articulation_angle_rad, 1.0);
+    CHECK(reloaded.env.obs_ego_inputs == SIM_EGO_INPUTS_EXTENDED);
+    CHECK(key_values_of(reloaded) == key_values_of(config));
+    // the env section's check refuses a spread outside [1, 3] and the other values out of range
+    // (tests/env/test_env_config.cpp)
+}
+
 // Log-replay training (extensions.log_replay, user 2026-12-04) is on by default since 2026-12-07 and has ten settings
 // of its own, with run k_0129_1000's values as defaults: 75 B replay steps beside 300 B self-play steps, the store of
 // the nuPlan train split and NuRec's train scenes at 90 and 10 %, only starts on the road, the goal

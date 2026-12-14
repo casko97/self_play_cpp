@@ -158,7 +158,8 @@ static float sim_optional_f32(const SimOptionalDouble *key) {
 void sim_observation_layout(const SimEnvConfig *config, SimObservationLayout *layout) {
     SimDerivedConfig derived;
     sim_derive_config(config, &derived);
-    layout->ego_feature_count = EGO_FEATURES + (config->obs_measured_motion ? MEASURED_MOTION_OBS_FEATURES : 0);
+    layout->ego_feature_count = EGO_FEATURES + (config->obs_measured_motion ? MEASURED_MOTION_OBS_FEATURES : 0)
+        + (config->obs_ego_inputs == SIM_EGO_INPUTS_EXTENDED ? EGO_EXTENDED_FEATURES : 0);
     layout->reward_coefficient_count = !config->reward_conditioning ? 0
         : NUM_REWARD_COEFS + (config->brake_limit_random_max_mps2.has_value ? BRAKE_LIMIT_OBS_FEATURES : 0)
             + (config->steer_limit_random_max_rad.has_value ? STEER_LIMIT_OBS_FEATURES : 0)
@@ -204,6 +205,7 @@ void sim_observation_layout(const SimEnvConfig *config, SimObservationLayout *la
     probe.steer_limit_random_max_rad = sim_optional_f32(&config->steer_limit_random_max_rad);
     probe.lateral_limit_random_max_mps2 = sim_optional_f32(&config->lateral_limit_random_max_mps2);
     probe.obs_measured_motion = (int) config->obs_measured_motion;
+    probe.obs_ego_extended = config->obs_ego_inputs == SIM_EGO_INPUTS_EXTENDED;
     probe.num_goals = config->num_goals;
     probe.reward_mode = (int) config->reward_mode;
     probe.human_pose_reward = (float) config->human_pose_reward;
@@ -477,6 +479,37 @@ int sim_validate_env_config(const SimEnvConfig *config, char *error, size_t erro
     if (!(c->wreck_clear_share >= 0.0 && c->wreck_clear_share <= 1.0)) {
         return sim_fail(error, error_capacity, "wreck_clear_share must be in [0, 1]");
     }
+    /* vehicle types and rigs (ours) */
+    const double vehicle_weights[NUM_VEHICLE_TYPES] = {
+        c->vehicle_weight_generic, c->vehicle_weight_car, c->vehicle_weight_van,
+        c->vehicle_weight_truck,   c->vehicle_weight_bus, c->vehicle_weight_tractor_trailer,
+    };
+    double vehicle_weight_sum = 0.0;
+    for (int t = 0; t < NUM_VEHICLE_TYPES; t++) {
+        if (!(vehicle_weights[t] >= 0.0 && vehicle_weights[t] < INFINITY)) {
+            return sim_fail(error, error_capacity, "vehicle_weight_%s must be finite and >= 0. Got: %g",
+                            VEHICLE_TYPES[t].name, vehicle_weights[t]);
+        }
+        vehicle_weight_sum += vehicle_weights[t];
+    }
+    if (!(vehicle_weight_sum > 0.0)) {
+        return sim_fail(error, error_capacity, "the vehicle_weight_* keys must sum to a positive value");
+    }
+    if (!(c->control_limit_scale_spread >= 1.0 && c->control_limit_scale_spread <= (double) CONTROL_LIMIT_SCALE_SPREAD_MAX)) {
+        return sim_fail(error, error_capacity, "control_limit_scale_spread must be in [1, %g]. Got: %g",
+                        (double) CONTROL_LIMIT_SCALE_SPREAD_MAX, c->control_limit_scale_spread);
+    }
+    if (!(c->max_articulation_angle_rad > 0.0 && c->max_articulation_angle_rad <= M_PI)) {
+        return sim_fail(error, error_capacity, "max_articulation_angle_rad must be in (0, pi]. Got: %g",
+                        c->max_articulation_angle_rad);
+    }
+    /* a rig is a policy tractor: in gigaflow, where the trailers would otherwise be spawned, both controllers must be
+       the policy (the evaluations and the co-simulations keep the generic car and are not refused here) */
+    if (c->vehicle_weight_tractor_trailer > 0.0 && c->simulation_mode == SIM_SIMULATION_MODE_GIGAFLOW
+        && (c->sdc_controller != SIM_CONTROLLER_POLICY || c->non_sdc_controller != SIM_CONTROLLER_POLICY)) {
+        return sim_fail(error, error_capacity,
+                        "vehicle_weight_tractor_trailer > 0 needs the policy as sdc_controller and non_sdc_controller");
+    }
     float max_speed_mps = (float) derived.max_speed_mps;
     if (!(max_speed_mps > 0.0f) || !isfinite(max_speed_mps)) {
         return sim_fail(error, error_capacity, "max_speed_mps must be a positive finite float");
@@ -740,6 +773,17 @@ static int sim_fill_drive_config(Drive *env, const SimEnvConfig *c, const SimCos
     env->phantom_braking_prob = (float) c->phantom_braking_prob;
     env->phantom_braking_trigger_prob = (float) c->phantom_braking_trigger_prob;
     env->phantom_braking_duration = (int) ceilf((float) c->phantom_braking_duration_seconds / env->dt);
+    /* ours: vehicle types and articulated rigs, derived once the mode, the controllers and the co-simulation are set */
+    env->vehicle_type_weight[VEHICLE_TYPE_GENERIC] = (float) c->vehicle_weight_generic;
+    env->vehicle_type_weight[VEHICLE_TYPE_CAR] = (float) c->vehicle_weight_car;
+    env->vehicle_type_weight[VEHICLE_TYPE_VAN] = (float) c->vehicle_weight_van;
+    env->vehicle_type_weight[VEHICLE_TYPE_TRUCK] = (float) c->vehicle_weight_truck;
+    env->vehicle_type_weight[VEHICLE_TYPE_BUS] = (float) c->vehicle_weight_bus;
+    env->vehicle_type_weight[VEHICLE_TYPE_TRACTOR_TRAILER] = (float) c->vehicle_weight_tractor_trailer;
+    env->control_limit_scale_spread = (float) c->control_limit_scale_spread;
+    env->max_articulation_angle_rad = (float) c->max_articulation_angle_rad;
+    env->obs_ego_extended = c->obs_ego_inputs == SIM_EGO_INPUTS_EXTENDED;
+    init_vehicle_types(env);
     return 0;
 }
 
@@ -1816,11 +1860,48 @@ static const char *const SIM_LOG_KEY_NAMES[SIM_LOG_KEY_CAPACITY] = {
     /* human_pose_reward only (ours; sim_api.h) */
     "reward_components/human_pose",
     "human_pose_share",
+    /* vehicle types and rigs only (ours; sim_api.h) */
+    "trailer_collision_rate",
+    "trailer_offroad_rate",
+    "articulation_limit_rate",
+    "vehicle_type/generic/share",
+    "vehicle_type/generic/collision_rate",
+    "vehicle_type/generic/offroad_rate",
+    "vehicle_type/generic/score",
+    "vehicle_type/generic/episode_return",
+    "vehicle_type/car/share",
+    "vehicle_type/car/collision_rate",
+    "vehicle_type/car/offroad_rate",
+    "vehicle_type/car/score",
+    "vehicle_type/car/episode_return",
+    "vehicle_type/van/share",
+    "vehicle_type/van/collision_rate",
+    "vehicle_type/van/offroad_rate",
+    "vehicle_type/van/score",
+    "vehicle_type/van/episode_return",
+    "vehicle_type/truck/share",
+    "vehicle_type/truck/collision_rate",
+    "vehicle_type/truck/offroad_rate",
+    "vehicle_type/truck/score",
+    "vehicle_type/truck/episode_return",
+    "vehicle_type/bus/share",
+    "vehicle_type/bus/collision_rate",
+    "vehicle_type/bus/offroad_rate",
+    "vehicle_type/bus/score",
+    "vehicle_type/bus/episode_return",
+    "vehicle_type/tractor_trailer/share",
+    "vehicle_type/tractor_trailer/collision_rate",
+    "vehicle_type/tractor_trailer/offroad_rate",
+    "vehicle_type/tractor_trailer/score",
+    "vehicle_type/tractor_trailer/episode_return",
 };
 #define SIM_LOG_TRAINING_KEY_COUNT 32
 #define SIM_LOG_EVAL_KEY_COUNT 40
 #define SIM_LOG_CARL_KEY_COUNT (SIM_LOG_EVAL_KEY_COUNT + CARL_STATE_PENALTIES)
-_Static_assert(SIM_LOG_CARL_KEY_COUNT + 2 == SIM_LOG_KEY_CAPACITY, "the log keys' capacity");
+#define SIM_LOG_HUMAN_POSE_KEY_COUNT (SIM_LOG_CARL_KEY_COUNT + 2)
+#define SIM_LOG_VEHICLE_TYPE_STATS 5 /* per type: share, collision_rate, offroad_rate, score, episode_return */
+_Static_assert(SIM_LOG_HUMAN_POSE_KEY_COUNT + 3 + NUM_VEHICLE_TYPES * SIM_LOG_VEHICLE_TYPE_STATS == SIM_LOG_KEY_CAPACITY,
+               "the log keys' capacity");
 
 int sim_log_key_count(int compute_eval_metrics) {
     return compute_eval_metrics ? SIM_LOG_EVAL_KEY_COUNT : SIM_LOG_TRAINING_KEY_COUNT;
@@ -1898,6 +1979,26 @@ static void sim_my_log(SimLogValues *values, const Drive *env, const Log *log, f
         const int replay = env->simulation_mode == SIMULATION_MODE_REPLAY;
         out[k++] = replay ? log->reward_human_pose : NAN;
         out[k++] = replay ? log->human_pose_share : NAN;
+    }
+    if (env->vehicle_limits_active) {
+        while (k < SIM_LOG_HUMAN_POSE_KEY_COUNT) {
+            out[k++] = NAN; /* a key of another option: no metric */
+        }
+        out[k++] = env->rigs_active ? log->trailer_collision_rate : NAN;
+        out[k++] = env->rigs_active ? log->trailer_offroad_rate : NAN;
+        out[k++] = env->rigs_active ? log->articulation_limit_rate : NAN;
+        /* the fields arrive divided by the episode count n, so a type's count is its share of the agents and its sums
+           divide by the share into rates per agent of the type; a type without a weight or an agent has no metric */
+        for (int t = 0; t < NUM_VEHICLE_TYPES; t++) {
+            float share = log->vehicle_type_count[t];
+            bool weighted = env->vehicle_type_weight[t] > 0.0f;
+            bool present = weighted && share > 0.0f;
+            out[k++] = weighted ? share : NAN;
+            out[k++] = present ? log->vehicle_type_collision[t] / share : NAN;
+            out[k++] = present ? log->vehicle_type_offroad[t] / share : NAN;
+            out[k++] = present ? log->vehicle_type_score[t] / share : NAN;
+            out[k++] = present ? log->vehicle_type_episode_return[t] / share : NAN;
+        }
     }
     values->count = k;
 }
@@ -2075,6 +2176,7 @@ void sim_vec_env_replay_frame(const SimVecEnv *vec, int env_idx, int agent_capac
         i32[7] = -1;
         i32[8] = a->partner_blindness_counter > 0;
         i32[9] = a->phantom_braking_counter > 0;
+        i32[AGENT_I32_RIG_TRACTOR_IDX] = a->rig_role == RIG_ROLE_TRAILER ? a->rig_partner_idx : -1;
         memcpy(metrics_f32 + (size_t) i * METRICS_F32_FIELDS, a->metrics_array, sizeof(float) * NUM_METRICS);
         memcpy(coefs_f32 + (size_t) i * NUM_REWARD_COEFS, a->reward_coefs, sizeof(float) * NUM_REWARD_COEFS);
     }

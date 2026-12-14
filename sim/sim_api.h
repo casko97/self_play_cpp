@@ -336,8 +336,13 @@ void sim_test_red_light_relation(const SimVecEnv *vec, int env_idx, int agent_id
  * behind those (the keys before them NaN where their option is off): reward_components/human_pose, the reward's sum
  * over an episode, and human_pose_share, the mean over an agent's steps of the share of the reward's maximum it earned
  * (1: always at the logged pose); both NaN outside replay mode, where no agent has a log. sim_log_key_count gives the
- * reference's counts; a carl-mode log has 44 values, one with human_pose_reward SIM_LOG_KEY_CAPACITY. */
-#define SIM_LOG_KEY_CAPACITY 46
+ * reference's counts; a carl-mode log has 44 values, one with human_pose_reward 46. Behind those, where training's
+ * self-play has vehicle types or a limit spread (drive.h vehicle_limits_active; sim/README.md "Vehicle types and
+ * articulated rigs"), 33 more: trailer_collision_rate, trailer_offroad_rate and articulation_limit_rate (the share of
+ * a tractor's steps at the limit; NaN without rigs), then for each type of VEHICLE_TYPES
+ * vehicle_type/<name>/{share,collision_rate,offroad_rate,score,episode_return}, the share of the agents and the rates
+ * and return per agent of the type (NaN for a type without a weight, the rates also without an agent). */
+#define SIM_LOG_KEY_CAPACITY 79
 int sim_log_key_count(int compute_eval_metrics);
 const char *sim_log_key_name(int key_idx);
 /* Values of one my_log dict, as the float32 values the binding hands to Python: values[k] belongs to key k. */

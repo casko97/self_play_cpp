@@ -502,6 +502,8 @@ SIM_AVX512 static int write_partner_obs_avx512(
     const __m512 ego_z = _mm512_set1_ps(ego->sim_z);
     const __m512 range_sq_v = _mm512_set1_ps(range_sq);
     const __m512i ego_index_v = _mm512_set1_epi32(ego_agent_idx);
+    /* ours: the ego's own trailer is not its partner (drive.h write_partner_obs); -2 is no agent's index */
+    const __m512i own_trailer_v = _mm512_set1_epi32(ego->rig_role == RIG_ROLE_TRACTOR ? ego->rig_partner_idx : -2);
     const __m512i lane_ids = _mm512_set_epi32(15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0);
     __mmask16 kept_nan = 0; /* a kept candidate with a NaN distance: the selection below then runs in scalar */
     for (int j = 0; j < scan->count; j += 16) {
@@ -514,7 +516,9 @@ SIM_AVX512 static int write_partner_obs_avx512(
             = _mm512_add_ps(_mm512_add_ps(_mm512_mul_ps(dx, dx), _mm512_mul_ps(dy, dy)), _mm512_mul_ps(dz, dz));
         __mmask16 keep = in_list & _mm512_cmp_ps_mask(dist_sq, range_sq_v, _CMP_NGT_UQ);
         if (scan->index != NULL) {
-            keep &= _mm512_cmpneq_epi32_mask(_mm512_loadu_si512(scan->index + j), ego_index_v);
+            __m512i candidate_index = _mm512_loadu_si512(scan->index + j);
+            keep &= _mm512_cmpneq_epi32_mask(candidate_index, ego_index_v)
+                & _mm512_cmpneq_epi32_mask(candidate_index, own_trailer_v);
         }
         _mm512_storeu_ps(nearby_dist_sq + nearby_count, _mm512_maskz_compress_ps(keep, dist_sq));
         _mm512_storeu_ps(nearby_dz + nearby_count, _mm512_maskz_compress_ps(keep, dz));

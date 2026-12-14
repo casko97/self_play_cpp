@@ -4,6 +4,15 @@
   Environment: `SPC_RESOURCE_ROOT` (directory that a relative `env.map_dir` is resolved against; unset: this
   repository, whose `maps/` holds the default training set, `maps/README.md`), `SPC_NUMA_BIND=0` (no NUMA binding), `SPC_COMM_GPU_REDUCE`, `SPC_MPI_INIT_TIMEOUT_SECONDS` (see
   `src/comm/README.md`). SIGINT or SIGTERM ends the run after the current epoch with a checkpoint.
+- `spc_render_cpu` (`render_cpu_main.cpp`): a trained model drives the training environment on the CPU (the policy of
+  `src/policy/policy_host.hpp`, the evaluation's mean action) and each sub-environment's rollout becomes a replay page
+  with spc_eval's viewer, plus `index.html`; prints the rollout's log (with the vehicle types' and trailers' keys). For
+  looking at the training distribution's options on a machine without a Blackwell GPU; not an evaluation.
+  `spc_render_cpu <run_dir> <output_dir> [steps=300] [seed=1] [threads=<cores>] [model=<file>] [dump=<file>]
+  [section.key=value]...`; `steps` must stay below `env.scenario_length` (a page is one episode), `dump` writes the
+  first step's rows and logits as safetensors. A reference `final_model.pt` is converted with
+  `tools/convert_checkpoint.py` from git history (commit `00d4832^`). 512 agents for 300 steps take about 30 s on an
+  i7-8700K with 10 threads.
 - `spc_bench` (`bench_update.cpp`): stage-by-stage GPU timing of the update and of the inference pass on synthetic
   data. `spc_bench [minibatch_rows] [chunk_rows] [inference_rows] [repeats] [design] [fp8] [optimizer] [occupancy]`;
   the defaults of design, fp8 and optimizer are the trainer's (since 2026-12-01; before they were

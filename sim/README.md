@@ -14,6 +14,7 @@ only through `sim_api.h`; it never duplicates a simulator constant.
 | `sim.c` | The translation unit: includes `<drive.h>` once and implements `sim_api.h`. `<drive.h>` is the build tree's copy of `drive/drive.h` (next two rows). |
 | `override_drive_header.cmake` | Build step that writes that copy: `drive/drive.h` with the definitions of the functions the fast paths replace renamed to `<name>_reference`, and a prototype of the name in front (same line, so line numbers stay). Stops the build when a definition is not found exactly once. `drive/` itself is not edited by it. |
 | `inline_math.h` | `fminf` and `fmaxf` as inline functions that give libm's bits, included before `<drive.h>` so that `drive/` stops calling libm for them. See "Fast paths". |
+| `drive/articulated.h` | Ours: articulated tractor-trailer rigs (the hitch, `move_trailer`, attaching trailers to their slots), included by `drive.h`. See "Vehicle types and articulated rigs". |
 | `fast_map.h` | The fast paths' shared state: CPU check, switch to the reference, the per-map side table (compact copies of the road data the step reads), the per-sub-environment context `sim.c` sets around each call. See "Fast paths". |
 | `fast_observations.h` | Exact AVX-512 versions of the observation code (`compute_observations`, the road observation with its scan, dropout draw and register-transposed rows, the reward-coefficient normalisation, the partner selection seeded by 16/32-lane bitonic sort and the partner and traffic-control rows), float16 rows straight from a per-agent row buffer with tail-only zeroing, with the reference's functions as the fallback. |
 | `fast_step.h` | Exact versions of `c_step` (fusing `seconds_stopped` into the collision snapshot), `collision_check`, `check_red_light_violation`, `update_stop_sign_state` (on a per-step snapshot of active red lights and precomputed stop-sign frames), `update_agent_z` (its points 16 at a time, the nearest ones' order from vector compares) and `find_lane_and_offroad` (road-edge tests and lane segment distances 16 at a time) on compact data, with the reference's functions as the fallback. |
@@ -276,6 +277,87 @@ and in replay mode; the time's range and mean, the share, who counts as waiting,
 next reset), `tests/env/test_fast_observations.cpp` (the fast `c_step` against `drive.h`'s with the setting, both transports, and
 that wrecks do leave a crowded road), `tests/env/test_env_config.cpp`, `tests/sim/test_sim_api.cpp` and
 `tests/config/test_trainer_config.cpp` (refused values, the default, both files).
+
+## Vehicle types and articulated rigs
+
+Ours (2026-12-14), after OpenGigaflow's branch `articulated-vehicle` (commits `ad5ab40` to `9a85196`). Off by default:
+with `vehicle_weight_generic: 1`, the other weights 0 and `control_limit_scale_spread: 1` nothing is drawn, no agent field
+is read and the trajectories are the reference's bit for bit. The user decided (2026-12-14, `docs/decisions.md`) to merge
+the branch's limits with this repository's told limits, and to keep the type table fixed in code.
+
+- **Keys** (`sim_env_config.h`): `vehicle_weight_<type>` for the six types `generic` (1), `car`, `van`, `truck`, `bus`,
+  `tractor_trailer` (0 each), `control_limit_scale_spread` (1, in [1, 3]), `max_articulation_angle_rad` (1.22, in
+  (0, pi]) and `obs_ego_inputs` (`base` | `extended`). The weights must be finite, at least 0 and sum to more than 0.
+  A tractor weight above 0 in gigaflow mode needs the policy as both controllers.
+- **The type table** (`VEHICLE_TYPES`, `drive/datatypes.h`): the branch's YAML values. Each type has ranges of length,
+  width and height (and for `tractor_trailer` of the trailer's length, the hitch offset and the hitch-to-axle distance)
+  and eight nominal limits. `generic` is the reference's car: today's spawn sizes, height 1.5 m, and the reference's
+  constants as its limits.
+- **Where it acts** (`init_vehicle_types`, `drive/drive.h`). `vehicle_types_on`: some type other than generic has a
+  weight. `vehicle_limits_active`: training's self-play (gigaflow, not eval unless `eval_training_render`, no co-simulation)
+  and types on or a spread above 1; only then are types and limits drawn and read. `rigs_active`: that, a tractor
+  weight above 0 and policy controllers. The evaluations, co-simulations and log replay keep the generic car with the
+  reference's limits, whatever a run's weights say; only the told columns' ranges (below) follow the weights everywhere,
+  so that a policy sees the scale it was trained with.
+- **Type and size**, drawn in `spawn_agent` (one draw for the type, then the sizes; a degenerate range draws nothing).
+  Generic draws today's sizes with today's draws. A respawned agent may get another type.
+- **The limits**, set in `generate_reward_coefs` after the existing draws (`apply_vehicle_type_limits`), so the random
+  stream up to them is the reference's:
+  - Braking, steering angle and lateral acceleration: the existing draw (or the reference's constant where its key is off)
+    times the type factor f = the type's nominal value / generic's. Truck: brake f 0.8, lateral 0.5; tractor: 0.7 and
+    0.375; van 0.9 and 0.875; bus steering 0.6 / 0.55 = 1.09; car 1 everywhere. The braking limit stops at the type's
+    `brake_top_mps2` (ours, user 2026-12-14): 7 m/s^2 for truck and bus, 6.5 for the tractor-trailer (0.8 x 11 = 8.8 and
+    0.7 x 11 = 7.7 were not realistic for heavy vehicles), none for the others. Steering is not capped, so a bus may
+    steer up to 1.09 x the steering key (its turning radius stays a bus's, as its wheelbase is long).
+  - The accel cap: the type's nominal accel (generic's 2.5 m/s^2) times C_acc, whose draw is unchanged, at most the
+    type's `accel_cap_top_mps2` = 1.5 x nominal for every type but generic (car 3.75, van 3, truck and bus 1.8, tractor
+    1.2 m/s^2; C_acc's top of 3 gave a truck 3.6). Generic has no top (INFINITY: `fminf` keeps the product's bits), so
+    the car type differs from generic in size and in this top. The C_acc column still tells C_acc; the capped value is
+    told only in `extended`.
+  - Steering rate and the three jerks: the type's nominal value times X(a), a = `control_limit_scale_spread`, X(a) =
+    0.5 U(1/a, 1) + 0.5 U(1, a) (`sample_mixed_uniform`), drawn in that order. At a = 1, or without
+    `reward_randomization`, nothing is drawn and the limit is the nominal value.
+  - `move_dynamics` reads them through accessors (`accel_cap_mps2`, `steer_rate_limit_radps`, `jerk_*_mps3`) that return
+    the reference's constants while `vehicle_limits_active` is 0. A braking action of -1 asks for the agent's brake jerk,
+    +1 for its accel jerk; the lateral action's jerk (4, or `swerve_jerk_mps3`) is scaled by jerk_lat / 4; phantom braking
+    uses the agent's brake jerk.
+- **What the policy is told.** The told limit columns (`write_limit_obs`) show the effective limit. With types on, each
+  column's range runs from the smallest weighted factor times the draw's low end to the largest times the key, so no
+  type leaves it (brake with tractors weighted: -1 at 3.5, +1 at 11 m/s^2); braking's +1 is the largest weighted type's
+  factor x key after its braking top (tractor-trailers alone: 6.5 m/s^2). `obs_ego_inputs: extended` adds 11 columns
+  behind the ego's (and behind the measured motion): the accel cap over 2.5 m/s^2 x the top of C_acc's draw, the steering
+  rate and the three jerks over twice generic's, at most 1; then the trailer's six (has trailer, its length, the hitch
+  offset and the hitch-to-axle distance over `obs_norm_veh_length_m`, the articulation angle over its limit, its rate
+  over 1 rad/s), zeros without one. The ego encoder grows by 11 inputs, so a model of the other width is refused on load
+  (`tests/ppo/test_checkpoint.cpp`). The branch tells all eight limits in `extended`; here brake, steering and lateral
+  are already told.
+- **Rigs** (`drive/articulated.h`). The trailer lives in a static slot of its own, `first_trailer_slot_idx` + the
+  tractor's slot, allocated in `set_active_agents` behind the co-simulation's partners and the pedestrians. The static
+  list holds only attached trailers, in slot order (`list_attached_trailers`, after every spawn of the tractors). The
+  spawn checks the trailer's box too. After the tractor's move (`c_step`) `move_trailer` follows the hitch with no lateral
+  slip at the axle, in substeps of at most 0.25 m and 0.02 s, and clamps the articulation at `max_articulation_angle_rad`.
+  A tractor that is removed or invalid (a failed goal regeneration, a cleared wreck) takes its trailer off the road in
+  the same step. Tractor and trailer never collide with each other, and the ego's own trailer is no partner row.
+  A trailer's collision or offroad is its tractor's: in `compute_metrics` the trailer is tested when the tractor itself
+  has none; a struck trailer names its tractor as the collision partner. Fault in a contact with a trailer goes by
+  closing speed at the struck face (`is_collision_at_fault`); with the tractor's own box the car rule applies.
+- **Logs** (`sim_api.h`, keys 46 to 78, only while `vehicle_limits_active`): `trailer_collision_rate`,
+  `trailer_offroad_rate`, `articulation_limit_rate` (NaN without rigs), then per type `vehicle_type/<name>/{share,
+  collision_rate, offroad_rate, score, episode_return}` (NaN for a type without weight; the rates NaN when no agent of it
+  finished). The replay frame's `agent_i32` has an 11th field, a trailer's tractor slot (-1 for the others), and the
+  replay page draws a trailer in its tractor's colour.
+- **Fast paths.** `fast_step.h` calls `move_trailer` and `invalidate_rig_trailer` where `drive.h`'s `c_step` does, and its
+  collision test skips the rig partner; `fast_observations.h` skips the ego's own trailer in the partner scan and writes
+  the ego's columns with `drive.h`'s `write_ego_obs`.
+
+Tests: `c_tests/test_drive_vehicle_types.c` (nothing drawn by default, where the types act, shares and sizes, limits as
+factor times draw with the keys on and off, the spread's range, the generic car's nominal limits drive the reference's
+path bit for bit, the jerks, steering rate and accel cap in `move_dynamics`, the told ranges, the extended columns, the log
+sums), `c_tests/test_drive_articulated.c` (the branch's test: hitch kinematics forwards and in reverse, the clamp, spawns
+clear of others, the static list across resets, fault scenes; ours: trailer collision and offroad charged to the
+tractor, removal with the tractor), `tests/env/test_fast_observations.cpp` (the fast step and observations against
+`drive.h`'s with every type, rigs, spread and `extended`, both transports, with cleared wrecks), `tests/sim/test_sim_api.cpp`
+(refusals, layout, log keys, a stepping smoke test), `tests/env/test_env_config.cpp`, `tests/config/test_trainer_config.cpp`.
 
 ## CaRL reward mode
 
@@ -782,7 +864,8 @@ top-level `CMakeLists.txt` also empties `CMAKE_C_IMPLICIT_LINK_DIRECTORIES`, so 
 - `tests/sim/`: the simulator's 16 C tests (`c_tests/`: the reference's `tests/drive/*.c`, copied on 2026-11-25
   without the five cases that needed a nuPlan scenario map; they compile `drive/drive.h` by itself, without the fast
   paths, and read `maps/carla`) and ours, `test_drive_carl_reward.c` (the CaRL reward mode),
-  `test_drive_human_pose.c` (`human_pose_reward`) and `test_drive_wrecks.c` (`wreck_clear_share`), `test_sim_api.cpp` (SimEnvConfig vs the YAML via reflection, enum
+  `test_drive_human_pose.c` (`human_pose_reward`), `test_drive_wrecks.c` (`wreck_clear_share`), `test_drive_car_options.c`,
+  `test_drive_vehicle_types.c` and `test_drive_articulated.c` (vehicle types and rigs), `test_sim_api.cpp` (SimEnvConfig vs the YAML via reflection, enum
   naming, layout, action tables, validation, partition, map cache, map-load failures).
 - Bitwise parity with the Python reference: `tests/env/test_env_trace_parity*.cpp` (see `src/env/README.md`); they
   run the fast paths on every machine of this project.

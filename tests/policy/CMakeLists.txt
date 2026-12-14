@@ -8,3 +8,4 @@ spc_add_test(test_policy_init SOURCES test_policy_init.cpp LIBS spc_policy LABEL
 spc_add_test(test_row_independence SOURCES test_row_independence.cpp LIBS spc_policy LABELS gpu)
 spc_add_test(test_critic_inputs SOURCES test_critic_inputs.cpp LIBS spc_policy LABELS gpu)
 spc_add_test(test_fp8_emulation SOURCES test_fp8_emulation.cpp LIBS spc_policy LABELS gpu parity)
+spc_add_test(test_policy_host SOURCES test_policy_host.cpp LIBS spc_policy LABELS cpu)

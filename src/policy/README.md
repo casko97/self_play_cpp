@@ -7,6 +7,7 @@ Port of `opengigaflow/ocean/torch.py` (`Drive`, `DriveBackbone`) and `opengigafl
 | `policy.{hpp,cpp}` | Shapes (`policy_shape`), the flat parameter buffer and its state_dict names (`param_layout`), FLOP counting for MFU, working copies of the weights, the inference forward pass (rollouts) and the training forward and backward passes: of one network (`policy_forward_train`, `policy_backward`), or of a shared network with both heads (`policy_forward_train_shared`, `policy_backward_shared`). |
 | `policy_init.{hpp,cpp}` | Orthogonal initialisation (Gram-Schmidt on Philox Gaussians), gains as in the reference. |
 | `policy_io.{hpp,cpp}` | Parameters to and from safetensors tensors named like the PyTorch state_dict. |
+| `policy_host.{hpp,cpp}` | The actor's forward pass on the CPU in float32 (bf16 products optional), for tools on machines without a Blackwell GPU (`spc_render_cpu`); every design, no value head, not on any training or evaluation path. Its logits are about 1 % of their peak from the GPU's and PyTorch's, the most probable class the same in 98 to 100 % of rows (`tests/policy/test_policy_host.cpp`; against the reference's own `Drive` on the released model and real rows: 1.0 % and 98.8 %, as far as PyTorch's float32 and bf16 are from each other). |
 
 ## Network designs
 `PolicyDesign` (in `PolicyShape`, from the config) selects between the reference's design and the parts of the

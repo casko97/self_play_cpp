@@ -200,6 +200,17 @@ that number:
   4.3), and the CARLA jobs tell a run trained up to them the Lincoln's 0.83 rad and 7 m/s² of cornering, as `k_0168_1000` was told
   by name (`eval/README.md`, "The car's steering and lateral limits"). The run is `k_0169_2000`. What spoke for 168: on AlpaSim the
   two runs with the rear axle had 33 km per at-fault incident, the others 13, and `k_0164_1000` gets stuck on Town13's narrow roads.
+- **Vehicle types and rigs: one set of limits per agent, a fixed type table** (2026-12-14, to the plan of porting
+  OpenGigaflow's branch `articulated-vehicle`; the user chose "Merge (Recommended)" and "Fixed table, weight keys
+  (Recommended)", then: "go"). Each agent has one set of eight limits. Its type gives its size and nominal limits; this
+  repository's existing draws of braking, steering angle, lateral acceleration and C_acc stay, scaled by the type's
+  factor relative to the generic car, and only the steering rate and the jerks use `env.control_limit_scale_spread`: no
+  limit is drawn twice. The branch's six types are constants (`VEHICLE_TYPES`, `sim/drive/datatypes.h`); YAML sets only
+  `env.vehicle_weight_<type>`, the spread, `env.max_articulation_angle_rad` and `env.obs_ego_inputs`. Everything is off
+  by default; whether a training turns it on waits for an ablation (`sim/README.md`, "Vehicle types and articulated
+  rigs"). Then, to the proposal of caps for realistic heavy vehicles: "please add caps": the accel cap stops at 1.5 ×
+  the type's nominal one for every type but generic, braking at 7 m/s² for truck and bus and 6.5 for the
+  tractor-trailer (`VehicleType.accel_cap_top_mps2`, `brake_top_mps2`); generic stays uncapped.
 - **The longest6 v2 job asks for what it uses** (2026-12-09, after the Town13 try-outs had shown 0 MiB on the GPUs
   and the user had seen a pending longest6 v2 job wait for 8 of them: "I see that longest6 v2 eval still requests 8
   GPUs why is that?"; to the measurement without a GPU: "ok so update the longest6 eval script for future runs so

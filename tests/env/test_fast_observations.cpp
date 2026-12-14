@@ -577,6 +577,27 @@ TEST_CASE(cleared_wrecks_equal_the_references) {
     CHECK_EQ(most_cleared_wrecks(config, 15, 200), 0);
 }
 
+TEST_CASE(vehicle_types_and_rigs_equal_the_references) {
+    // ours (sim/README.md "Vehicle types and articulated rigs"): every type weighted, the limits drawn about their
+    // nominal values, the trailers moved after their tractors and skipped in their own tractor's collision test and
+    // partner rows, and the extended ego columns, in the fast c_step and observations as in drive.h's, in both
+    // transports; the told limits' columns span the types' factors
+    SimEnvConfig config = base_config();
+    config.brake_limit_random_max_mps2 = {true, 11.0};
+    config.steer_limit_random_max_rad = {true, 0.85};
+    config.lateral_limit_random_max_mps2 = {true, 8.0};
+    config.accel_scale_random_max = {true, 3.0};
+    config.vehicle_weight_car = config.vehicle_weight_van = config.vehicle_weight_truck = 1.0;
+    config.vehicle_weight_bus = config.vehicle_weight_tractor_trailer = 1.0;
+    config.control_limit_scale_spread = 1.5;
+    config.obs_ego_inputs = SIM_EGO_INPUTS_EXTENDED;
+    check_identical(config, 19, 400, "vehicle types and rigs");
+    CHECK_EQ(differing_steps_with_float16_transport(config, 20, 300), 0);
+    config.wreck_clear_share = 0.75;  // a cleared wreck tractor takes its trailer along
+    config.termination_mode = false;
+    check_identical(config, 21, 300, "vehicle types and rigs with cleared wrecks");
+}
+
 TEST_CASE(the_human_pose_columns_equal_the_references) {
     // ours (sim/README.md "The human's pose in log replay"): with env.human_pose_reward on, every row ends in the
     // value head's columns for the logged human's pose, alone (seven, or one for `flag`) and behind the CaRL reward

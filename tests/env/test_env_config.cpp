@@ -194,6 +194,16 @@ TEST_CASE(schema_rules_of_the_env_section) {
         {[](SimEnvConfig &c) { c.wreck_clear_share = -0.1; }, "env.wreck_clear_share: must be in [0, 1]"},
         {[](SimEnvConfig &c) { c.wreck_clear_share = 1.1; }, "env.wreck_clear_share: must be in [0, 1]"},
         {[](SimEnvConfig &c) { c.wreck_clear_share = std::nan(""); }, "env.wreck_clear_share: must be in [0, 1]"},
+        // ours (sim/README.md "Vehicle types and articulated rigs")
+        {[](SimEnvConfig &c) { c.vehicle_weight_bus = -1.0; }, "env.vehicle_weight_bus: must be non-negative"},
+        {[](SimEnvConfig &c) { c.vehicle_weight_car = INFINITY; }, "env.vehicle_weight_car: must be non-negative"},
+        {[](SimEnvConfig &c) { c.vehicle_weight_generic = 0.0; },
+         "env.vehicle_weight_generic: the vehicle_weight_* keys must sum to a positive value"},
+        {[](SimEnvConfig &c) { c.control_limit_scale_spread = 0.5; }, "env.control_limit_scale_spread: must be in [1, 3]"},
+        {[](SimEnvConfig &c) { c.control_limit_scale_spread = std::nan(""); },
+         "env.control_limit_scale_spread: must be in [1, 3]"},
+        {[](SimEnvConfig &c) { c.max_articulation_angle_rad = 0.0; }, "env.max_articulation_angle_rad: must be in (0, pi]"},
+        {[](SimEnvConfig &c) { c.max_articulation_angle_rad = 3.2; }, "env.max_articulation_angle_rad: must be in (0, pi]"},
     };
     for (const Case &test_case : cases) {
         SimEnvConfig config{};
@@ -201,6 +211,14 @@ TEST_CASE(schema_rules_of_the_env_section) {
         std::string error = spc::env_config_error(config);
         if (!CHECK(contains(error, test_case.expected_text))) test::note(std::format("'{}' not in '{}'", test_case.expected_text, error));
     }
+}
+
+// A type other than generic alone is valid (no generic at all)
+TEST_CASE(the_vehicle_types_need_not_include_generic) {
+    SimEnvConfig config{};
+    config.vehicle_weight_generic = 0.0;
+    config.vehicle_weight_truck = 1.0;
+    CHECK_EQ(spc::env_config_error(config), std::string());
 }
 
 TEST_CASE(observation_layout_mirrors_the_simulator) {

@@ -1,5 +1,6 @@
 #include "constants.h"
 
+#include <math.h>
 #include <stdlib.h>
 
 static inline int is_road_lane(int type) {
@@ -17,6 +18,58 @@ static inline int is_road_edge(int type) {
 static inline int is_road_grid_candidate(int type) {
     return is_road_lane(type) || is_road_edge(type);
 }
+
+// A vehicle type's [min, max]; a degenerate range draws nothing (sample_range)
+typedef struct {
+    float min_val;
+    float max_val;
+} VehicleRange;
+
+// A row of the vehicle type table (ours, after OpenGigaflow's branch articulated-vehicle; sim/README.md "Vehicle types
+// and articulated rigs"). Sizes are drawn within the ranges at spawn. The nominal limits are magnitudes: the braking,
+// steering angle, lateral and accel limits scale the agent's drawn ones by nominal / generic's nominal (the type factor);
+// the steering rate and the jerks are nominal x X(env.control_limit_scale_spread)
+typedef struct {
+    const char *name; // the env key is vehicle_weight_<name>
+    int articulated;  // 1: a tractor pulling a trailer (length_m is the tractor's)
+    VehicleRange length_m;
+    VehicleRange width_m; // the trailer's too
+    VehicleRange height_m;
+    VehicleRange trailer_length_m;
+    VehicleRange hitch_offset_m;          // tractor centre to the hitch, backwards
+    VehicleRange trailer_hitch_to_axle_m; // hitch to the trailer's axle
+    float max_accel_mps2;
+    float max_brake_mps2;
+    float max_lat_accel_mps2;
+    float max_steering_angle_rad;
+    float max_steering_rate_radps;
+    float max_jerk_accel_mps3;
+    float max_jerk_brake_mps3;
+    float max_jerk_lat_mps3;
+    // Ours (not the branch's), a ceiling on what the draws give, INFINITY for none: the accel cap's top (the nominal one
+    // times C_acc reaches 3 x nominal), and the braking limit's (the type factor times env.brake_limit_random_max_mps2).
+    // 1.5 x nominal for every type but generic; braking 7 m/s^2 for truck and bus, 6.5 for the tractor-trailer
+    float accel_cap_top_mps2;
+    float brake_top_mps2;
+} VehicleType;
+
+// The branch's opengigaflow.yaml values. Generic is the reference's car, row for row the constants it uses
+static const VehicleType VEHICLE_TYPES[NUM_VEHICLE_TYPES] = {
+    [VEHICLE_TYPE_GENERIC] = {"generic", 0, {TRAIN_SPAWN_LENGTH_MIN_M, TRAIN_SPAWN_LENGTH_MAX_M},
+                              {TRAIN_SPAWN_WIDTH_MIN_M, TRAIN_SPAWN_WIDTH_MAX_M}, {SPAWN_HEIGHT_M, SPAWN_HEIGHT_M},
+                              {0.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}, 2.5f, 5.0f, 4.0f, MAX_STEERING_ANGLE_RAD,
+                              MAX_STEERING_RATE_RADPS, 4.0f, 15.0f, 4.0f, INFINITY, INFINITY},
+    [VEHICLE_TYPE_CAR] = {"car", 0, {3.8f, 4.9f}, {1.7f, 1.9f}, {1.4f, 1.6f}, {0.0f, 0.0f}, {0.0f, 0.0f},
+                          {0.0f, 0.0f}, 2.5f, 5.0f, 4.0f, 0.55f, 0.6f, 4.0f, 15.0f, 4.0f, 3.75f, INFINITY},
+    [VEHICLE_TYPE_VAN] = {"van", 0, {4.8f, 5.5f}, {1.9f, 2.1f}, {1.9f, 2.4f}, {0.0f, 0.0f}, {0.0f, 0.0f},
+                          {0.0f, 0.0f}, 2.0f, 4.5f, 3.5f, 0.5f, 0.5f, 3.5f, 12.0f, 3.5f, 3.0f, INFINITY},
+    [VEHICLE_TYPE_TRUCK] = {"truck", 0, {7.0f, 10.0f}, {2.4f, 2.55f}, {3.0f, 3.6f}, {0.0f, 0.0f}, {0.0f, 0.0f},
+                            {0.0f, 0.0f}, 1.2f, 4.0f, 2.0f, 0.55f, 0.4f, 2.5f, 8.0f, 2.5f, 1.8f, 7.0f},
+    [VEHICLE_TYPE_BUS] = {"bus", 0, {10.0f, 12.5f}, {2.5f, 2.55f}, {3.0f, 3.3f}, {0.0f, 0.0f}, {0.0f, 0.0f},
+                          {0.0f, 0.0f}, 1.2f, 4.0f, 2.0f, 0.6f, 0.4f, 2.5f, 8.0f, 2.0f, 1.8f, 7.0f},
+    [VEHICLE_TYPE_TRACTOR_TRAILER] = {"tractor_trailer", 1, {6.0f, 7.0f}, {2.4f, 2.6f}, {3.5f, 4.0f}, {10.0f, 13.6f},
+                                      {1.5f, 2.5f}, {7.0f, 8.5f}, 0.8f, 3.5f, 1.5f, 0.55f, 0.3f, 2.0f, 8.0f, 2.0f, 1.2f, 6.5f},
+};
 
 struct Agent {
     int id;
@@ -118,6 +171,23 @@ struct Agent {
     // what the car really does at the end of the step; steering_angle, accel_long and accel_lat stay the commands
     float real_yaw_rate_radps;
     float real_accel_long_mps2;
+    // Vehicle types (ours; sim/README.md "Vehicle types and articulated rigs"). The type is drawn at spawn, the limits
+    // below with the coefficients (apply_vehicle_type_limits); they are read only while env->vehicle_limits_active, and
+    // brake_limit_mps2, steer_limit_rad and lateral_limit_mps2 then hold the type's scaled ones too
+    int vehicle_type_idx;          // VEHICLE_TYPE_*; zero-initialized agents are generic
+    float accel_cap_top_mps2;      // its top, the type's (INFINITY for generic: the cap is nominal x C_acc)
+    float accel_nominal_mps2;      // the positive acceleration cap before C_acc (the reference's ACCEL_LONG_LIMIT[1])
+    float steer_rate_limit_radps;  // largest change of the steering angle per second
+    float jerk_accel_mps3;         // what a throttle action of 1 asks for
+    float jerk_brake_mps3;         // what a braking action of -1 asks for, a magnitude
+    float jerk_lat_mps3;           // what a lateral action of 1 asks for without env.swerve_jerk_mps3
+    // Articulated rigs (articulated.h)
+    int rig_role;             // RIG_ROLE_*; zero-initialized agents are single bodies
+    int rig_partner_idx;      // a tractor's trailer slot, a trailer's tractor; unused for RIG_ROLE_NONE
+    float hitch_offset_m;     // tractor: centre to hitch, backwards along its heading
+    float hitch_to_axle_m;    // trailer: hitch to axle
+    float hitch_to_center_m;  // trailer: hitch to box centre
+    int articulation_clamped; // trailer: 1 if the last step hit the articulation limit
 
     int phantom_braking_counter;     // >0 means currently phantom braking
     int partner_blindness_counter;   // steps left in the current blind interval, 0 = sees partners normally

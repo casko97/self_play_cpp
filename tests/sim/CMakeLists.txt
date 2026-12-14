@@ -4,7 +4,8 @@
 # 2026-11-25 when the repository stopped reading the reference's checkout; the five cases that needed a nuPlan scenario
 # map went with that map) and ours: test_drive_carl_reward (the CaRL reward mode, 2026-11-27), test_drive_human_pose
 # (human_pose_reward, 2026-12-09), test_drive_wrecks (wreck_clear_share, 2026-12-13) and test_drive_car_options (the
-# car's options, 2026-12-13). They compile sim/drive/drive.h by itself, without sim.c's fast paths, so they test
+# car's options, 2026-12-13), test_drive_vehicle_types and test_drive_articulated (vehicle types and tractor-trailer
+# rigs, 2026-12-14; the latter ported from OpenGigaflow's branch articulated-vehicle). They compile sim/drive/drive.h by itself, without sim.c's fast paths, so they test
 # the simulator's own functions; tests/env/test_fast_observations.cpp checks that the fast paths give the same bits.
 # Flags of the reference's Makefile; the maps come from maps/carla (SPC_REPO_ROOT), and the tests write no files.
 set(SPC_SIM_C_TESTS
@@ -27,7 +28,9 @@ set(SPC_SIM_C_TESTS
     test_drive_carl_reward
     test_drive_human_pose
     test_drive_wrecks
-    test_drive_car_options)
+    test_drive_car_options
+    test_drive_vehicle_types
+    test_drive_articulated)
 foreach(test_name IN LISTS SPC_SIM_C_TESTS)
     set(target_name sim_c_${test_name})
     add_executable(${target_name} "${CMAKE_CURRENT_SOURCE_DIR}/c_tests/${test_name}.c")

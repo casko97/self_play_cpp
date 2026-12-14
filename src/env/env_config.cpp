@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <numbers>
 #include <numeric>
 
 namespace spc {
@@ -77,6 +78,21 @@ std::string null_or_above(const char *key, const SimOptionalDouble &value, doubl
     }
     return schema_error(key, std::format("must be null or above {} and at most {}", above, at_most).c_str());
 }
+// Vehicle types (ours, sim/README.md "Vehicle types and articulated rigs"; the same bounds as sim_validate_env_config):
+// the spread of X(a) within [1, 3], the articulation limit within (0, pi]
+std::string control_limit_scale_spread(const char *key, double value) {
+    return std::isfinite(value) && value >= 1.0 && value <= 3.0 ? std::string() : schema_error(key, "must be in [1, 3]");
+}
+std::string articulation_angle(const char *key, double value) {
+    return std::isfinite(value) && value > 0.0 && value <= std::numbers::pi ? std::string()
+                                                                             : schema_error(key, "must be in (0, pi]");
+}
+std::string vehicle_weights(const SimEnvConfig &c) {
+    const double sum = c.vehicle_weight_generic + c.vehicle_weight_car + c.vehicle_weight_van + c.vehicle_weight_truck
+                       + c.vehicle_weight_bus + c.vehicle_weight_tractor_trailer;
+    return std::isfinite(sum) && sum > 0.0 ? std::string()
+                                           : schema_error("vehicle_weight_generic", "the vehicle_weight_* keys must sum to a positive value");
+}
 std::string finite_number(const char *key, double value) {
     return std::isfinite(value) ? std::string() : schema_error(key, "must be finite");
 }
@@ -117,6 +133,15 @@ std::string field_constraint_error(const SimEnvConfig &c) {
         nonnegative_number("speed_limit_random_min_mps", c.speed_limit_random_min_mps),
         nonnegative_number("speed_limit_random_max_mps", c.speed_limit_random_max_mps),
         probability("wreck_clear_share", c.wreck_clear_share),
+        nonnegative_number("vehicle_weight_generic", c.vehicle_weight_generic),
+        nonnegative_number("vehicle_weight_car", c.vehicle_weight_car),
+        nonnegative_number("vehicle_weight_van", c.vehicle_weight_van),
+        nonnegative_number("vehicle_weight_truck", c.vehicle_weight_truck),
+        nonnegative_number("vehicle_weight_bus", c.vehicle_weight_bus),
+        nonnegative_number("vehicle_weight_tractor_trailer", c.vehicle_weight_tractor_trailer),
+        vehicle_weights(c),
+        control_limit_scale_spread("control_limit_scale_spread", c.control_limit_scale_spread),
+        articulation_angle("max_articulation_angle_rad", c.max_articulation_angle_rad),
         nonnegative_number("red_light_train_front_margin_m", c.red_light_train_front_margin_m),
         positive_number("traffic_light_green_min_s", c.traffic_light_green_min_s),
         positive_number("traffic_light_yellow_min_s", c.traffic_light_yellow_min_s),

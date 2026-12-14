@@ -34,6 +34,15 @@ env:
   accel_lag_random_max_s: 0.3
   steer_offset_random_max_rad: 0.07
   obs_measured_motion: true
+  vehicle_weight_generic: 1.0
+  vehicle_weight_car: 0.0
+  vehicle_weight_van: 0.0
+  vehicle_weight_truck: 0.0
+  vehicle_weight_bus: 0.0
+  vehicle_weight_tractor_trailer: 0.0
+  control_limit_scale_spread: 1.0
+  max_articulation_angle_rad: 1.22
+  obs_ego_inputs: base
   spawn_lateral_offset_max_frac: 1.0
   spawn_heading_max_deg: 30.0
   pose_noise_xy_m: 0.025

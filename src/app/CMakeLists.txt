@@ -16,6 +16,8 @@ spc_add_executable(spc_train SOURCES main.cpp LIBS spc_ppo spc_comm)
 spc_add_executable(spc_bench SOURCES bench_update.cpp bench_fp8.cpp LIBS spc_ppo spc_comm_single CUDA::cublasLt)
 # spc_eval: the self-play evaluation of a trained run (src/eval/README.md).
 spc_add_executable(spc_eval SOURCES eval_main.cpp LIBS spc_eval_runner spc_comm)
+# spc_render_cpu: a trained model drives the training environment on the CPU; replay pages of its rollout (no GPU).
+spc_add_executable(spc_render_cpu SOURCES render_cpu_main.cpp LIBS spc_eval_replay spc_ppo)
 # The CARLA leaderboard agents' policy server (src/cosim): CPU only, one process per route.
 if(TARGET spc_cosim)
     spc_add_executable(spc_cosim_server SOURCES cosim_server_main.cpp LIBS spc_cosim spc_comm_single)

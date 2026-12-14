@@ -155,7 +155,11 @@ __PAYLOAD_CHUNKS__
         const VEHICLE_COLORS = ["#681D00","#1F77B4","#FF7F0E","#2CA02C","#9467BD","#8C564B","#D47CBA","#BCBD22","#17BECF","#AEC7E8","#FFBB78","#98DF8A","#FF9896","#C5B0D5","#C49C94","#F7B6D2","#DBDB8D","#9EDAE5"];
         const COEF_LABELS = ["goal radius","goal speed","collision","offroad","comfort","lane align","vel align","lane center","center bias","velocity","reverse","stop line","timestep","overspeed","throttle","steer","acc","speed"];
         const REWARD_LABELS = ["collision","offroad","red light","stop sign","goal","lane align","lane center","comfort","velocity","timestep","reverse","overspeed"];
-        const EGO_OBS_LABELS = ["speed","width","length","steer","accel lon","accel lat","lane dist","lane angle (err/pi)","speed limit","stopped","lane curvature","real yaw rate","real accel lon","real accel lat"];
+        const EGO_BASE_LABELS = ["speed","width","length","steer","accel lon","accel lat","lane dist","lane angle (err/pi)","speed limit","stopped","lane curvature"];
+        const EGO_MEASURED_LABELS = ["real yaw rate","real accel lon","real accel lat"];
+        const EGO_EXTENDED_LABELS = ["accel cap","steer rate limit","jerk accel","jerk brake","jerk lat","has trailer","trailer length","hitch offset","hitch to axle","articulation","articulation rate"];
+        // files that name the ego's blocks (ego_blocks) get those; older ones had the measured motion or nothing more
+        const egoObsLabels = () => H.ego_blocks ? EGO_BASE_LABELS.concat(H.ego_blocks.includes("measured_motion") ? EGO_MEASURED_LABELS : [], H.ego_blocks.includes("extended") ? EGO_EXTENDED_LABELS : []) : EGO_BASE_LABELS.concat(EGO_MEASURED_LABELS);
         const EGO_COND_LABELS = ["goal radius","goal speed","collision","offroad","comfort","lane align","vel align","lane center","center bias","velocity","reverse","stop line","timestep","overspeed","C_throttle","C_steer","C_acc","C_vel","brake limit"];
         const JLONG = [-15,-4,0,4], JLAT = [-4,0,4];
         const DYNAMIC_EXPERT_COLOR = "#c4c8cf";
@@ -407,7 +411,13 @@ self.onmessage = async event => {
             const agentType = C.agent_i32[ib+1], isActive = C.agent_i32[ib+3] === 1;
             const isExpert = expertAgentIndices.has(idx);
             const hasInfraction = agentType === 1 && agentHasInfraction(frame, idx);
-            const agentColor = colorForAgent(C.agent_i32[ib], isActive, isExpert, hasInfraction);
+            let agentColor = colorForAgent(C.agent_i32[ib], isActive, isExpert, hasInfraction);
+            // a trailer (agent_i32[10], files of runs with vehicle types) takes its tractor's colour, infractions too
+            const tractorIdx = F.ai > 10 ? C.agent_i32[ib+10] : -1;
+            if (tractorIdx >= 0 && tractorIdx < H.agent_cap) {
+                const tb = (frame * H.agent_cap + tractorIdx) * F.ai;
+                agentColor = colorForAgent(C.agent_i32[tb], C.agent_i32[tb+3] === 1, expertAgentIndices.has(tractorIdx), agentHasInfraction(frame, tractorIdx));
+            }
             const goalRadiusField = H.agent_goal_radius_field;
             const defaultGoalRadius = H.default_goal_radius_meters || DEFAULT_GOAL_RADIUS_METERS;
             const goalRadius = Number.isInteger(goalRadiusField) && goalRadiusField < F.af ? C.agent_f32[fb+goalRadiusField] : defaultGoalRadius;
@@ -605,7 +615,7 @@ self.onmessage = async event => {
             const [mg, rg, eg, cg, kg] = [
                 ['metrics-grid', null, true, METRIC_LABELS],
                 ['reward-grid', 'reward-header', C.rewards_f32, ["return (cum)","total (step)"].concat(REWARD_LABELS.slice(0, Math.max(0, F.rf - 1)))],
-                ['ego-obs-grid', 'ego-obs-header', C.obs, padLabels(EGO_OBS_LABELS, H.ego_dim, 'ego')],
+                ['ego-obs-grid', 'ego-obs-header', C.obs, padLabels(egoObsLabels(), H.ego_dim, 'ego')],
                 ['cond-obs-grid', 'cond-obs-header', C.obs && H.reward_conditioning, padLabels(H.limit_labels ? EGO_COND_LABELS.slice(0, 18).concat(H.limit_labels) : EGO_COND_LABELS, H.reward_coef_count, 'coef')],
                 ['coef-grid', 'coef-header', C.coefs_f32, COEF_LABELS.slice(0, F.cf)],
             ].map(([gridId, headerId, shown, labels]) => {

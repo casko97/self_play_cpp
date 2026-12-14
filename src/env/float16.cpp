@@ -6,6 +6,7 @@
 
 namespace spc {
 
+#ifdef __AVX512F__
 void convert_float32_to_float16(const float *source, uint16_t *destination, size_t count) {
     constexpr int kRounding = _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC;
     size_t index = 0;
@@ -43,6 +44,31 @@ void convert_float32_to_float16_streaming(const float *source, uint16_t *destina
     }
     _mm_sfence();
 }
+#else
+// Machines without AVX-512 (a build with SPC_HOST_MARCH=x86-64-v3, e.g. a desktop without it): F16C's VCVTPS2PH, the
+// same instruction and rounding 8 values at a time, so the same bits; the tail goes through a zero-padded block.
+// Not a training configuration: no non-temporal stores, the streaming version ends with the same fence.
+void convert_float32_to_float16(const float *source, uint16_t *destination, size_t count) {
+    constexpr int kRounding = _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC;
+    size_t index = 0;
+    for (; index + 8 <= count; index += 8) {
+        __m256 values = _mm256_loadu_ps(source + index);
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(destination + index), _mm256_cvtps_ph(values, kRounding));
+    }
+    if (index < count) {
+        alignas(32) float tail_in[8] = {};
+        alignas(16) uint16_t tail_out[8];
+        std::copy(source + index, source + count, tail_in);
+        _mm_store_si128(reinterpret_cast<__m128i *>(tail_out), _mm256_cvtps_ph(_mm256_load_ps(tail_in), kRounding));
+        std::copy(tail_out, tail_out + (count - index), destination + index);
+    }
+}
+
+void convert_float32_to_float16_streaming(const float *source, uint16_t *destination, size_t count) {
+    convert_float32_to_float16(source, destination, count);
+    _mm_sfence();
+}
+#endif
 
 uint16_t float16_bits_reference(float value) {
     uint32_t bits = std::bit_cast<uint32_t>(value);

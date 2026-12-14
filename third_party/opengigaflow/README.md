@@ -11,6 +11,7 @@ No code is in this folder. What comes from OpenGigaflow is where it is used:
 | Path | What it is | Changed |
 |---|---|---|
 | `sim/drive/*.h` | The simulator's eight core headers (`opengigaflow/ocean/drive/`) | No |
+| `sim/drive/articulated.h`, the vehicle types in `sim/drive/{constants,datatypes,drive}.h`, `tests/sim/c_tests/test_drive_articulated.c` | Vehicle types and tractor-trailer rigs from its branch `articulated-vehicle` (commits `ad5ab40` to `9a85196`, read on 2026-12-14) | Yes: `sim/README.md`, "Vehicle types and articulated rigs"; `docs/history/vehicle_types.md`, "What differs from the branch" |
 | `maps/` | The map files (`opengigaflow/resources/`) | No |
 | `eval/` | The evaluation's job scripts, result tools, map helpers and co-simulation agents | Yes: `eval/README.md`, "What was changed" |
 | `sim/` (the rest), `src/`, `tests/` | A port of its Python trainer, its C binding layer and their tests to C, C++ and CUDA, written for this repository | Written anew after it |

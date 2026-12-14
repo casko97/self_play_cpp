@@ -140,6 +140,19 @@ stands in its turn, which holds 55 % of the route that is not driven (`docs/hist
 run is `k_0163_1000` (0.75 on `k_0162_1000`'s settings): Town13 56.0 % route completion and NDS 16.26 against 44.0 % and 10.05,
 longest6 v2, nuPlan and self-play as good, AlpaSim 0.9369 against 0.9629 (`docs/results.md`); one seed.
 
+Vehicle types and articulated rigs (ours; 2026-12-14, after OpenGigaflow's branch `articulated-vehicle`; off by default,
+not yet trained; `sim/README.md`, "Vehicle types and articulated rigs"): `env.vehicle_weight_<type>` for `generic` (1),
+`car`, `van`, `truck`, `bus` and `tractor_trailer` (0 each) draws each self-play agent's type by weight at spawn, with the
+type's size and height. Its braking, steering and lateral limits are today's draws times the type's factor (truck brake 0.8,
+lateral 0.5; tractor 0.7 and 0.375), its accel cap the type's nominal one times C_acc. Heavy types stop there: braking at
+7 m/s² (truck, bus) and 6.5 (tractor-trailer), the accel cap at 1.5 × nominal for every type but generic.
+`env.control_limit_scale_spread=<a>` (1, in [1, 3]) draws the steering rate and the three jerks per agent and episode from
+the type's nominal value times 0.5 U(1/a, 1) + 0.5 U(1, a). A `tractor_trailer` pulls a trailer of 10 to 13.6 m that follows
+the hitch, its collisions and offroad counting against the tractor (`env.max_articulation_angle_rad`, 1.22).
+`env.obs_ego_inputs=extended` tells the policy the accel cap, steering rate, the jerks and its trailer in 11 more ego inputs:
+another model. The weights and the spread alone change the data, not the model. Evaluations and co-simulations keep the
+generic car. The user's decisions on the design are in `docs/decisions.md`; no run has trained with it yet.
+
 `env.human_pose_reward=<per second>` (ours; user, 2026-12-09; default 0, off; `sim/README.md`, "The human's pose in log
 replay") pays a log-replay ego for being where the human of its log is at the same step: the rate at the logged pose,
 falling linearly to 0 at `env.human_pose_reward_radius_m` across the human's heading and

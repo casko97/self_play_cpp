@@ -9,7 +9,8 @@
 
 namespace spc {
 
-// AVX-512 (VCVTPS2PH, 16 values per instruction, masked tail). source and destination must not overlap.
+// AVX-512 (VCVTPS2PH, 16 values per instruction, masked tail); without AVX-512 F16C, 8 at a time, the same bits.
+// source and destination must not overlap.
 void convert_float32_to_float16(const float *source, uint16_t *destination, size_t count);
 
 // The same values, written with non-temporal stores: the destination's cache lines are not read first and do not

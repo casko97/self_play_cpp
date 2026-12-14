@@ -106,6 +106,12 @@ typedef enum SimHumanPoseCriticInputs {
                                               relative to the ego */
 } SimHumanPoseCriticInputs;
 
+/* The ego's columns (sim/README.md "Vehicle types and articulated rigs") */
+typedef enum SimEgoInputs {
+    SIM_EGO_INPUTS_BASE = 0,     /* the ego's columns as before */
+    SIM_EGO_INPUTS_EXTENDED = 1, /* and behind them its untold limits and its trailer (EGO_EXTENDED_FEATURES) */
+} SimEgoInputs;
+
 typedef struct SimEnvConfig {
     /* --- Simulation --- */
     SimSimulationMode simulation_mode SIM_DEFAULT(SIM_SIMULATION_MODE_GIGAFLOW); /* gigaflow or replay */
@@ -164,6 +170,24 @@ typedef struct SimEnvConfig {
     /* true: three columns behind the ego's for what the car really does beside what it commands: yaw rate,
        longitudinal and lateral acceleration. A co-simulation writes them (sim_cosim_set_agent_measured_motion) */
     bool obs_measured_motion SIM_DEFAULT(false);
+    /* Ours, not the reference's (user, 2026-12-14; after OpenGigaflow's branch articulated-vehicle; sim/README.md
+       "Vehicle types and articulated rigs"). The weights of the vehicle types that training's self-play spawns
+       (sim/drive/datatypes.h VEHICLE_TYPES: sizes and nominal limits); generic is the reference's car. With a weight
+       above 0 for any type but generic, a car's braking, steering and lateral limits are its type's factor times what
+       is drawn (or the reference's) and its accel cap the type's times C_acc; the evaluations, the co-simulations and
+       log replay keep the generic car. tractor_trailer adds articulated rigs and needs policy controllers. */
+    double vehicle_weight_generic SIM_DEFAULT(1.0);
+    double vehicle_weight_car SIM_DEFAULT(0.0);
+    double vehicle_weight_van SIM_DEFAULT(0.0);
+    double vehicle_weight_truck SIM_DEFAULT(0.0);
+    double vehicle_weight_bus SIM_DEFAULT(0.0);
+    double vehicle_weight_tractor_trailer SIM_DEFAULT(0.0);
+    /* a in [1, 3]: the steering rate and the three jerks are the type's nominal value x X(a), X(a) = 0.5 U(1/a, 1) +
+       0.5 U(1, a), drawn per agent and episode in training's self-play; 1: no draw */
+    double control_limit_scale_spread SIM_DEFAULT(1.0);
+    double max_articulation_angle_rad SIM_DEFAULT(1.22); /* a rig's largest angle between tractor and trailer, rad */
+    /* base or extended: behind the ego's columns its accel cap, steering rate and jerks, and its trailer's state */
+    SimEgoInputs obs_ego_inputs SIM_DEFAULT(SIM_EGO_INPUTS_BASE);
     double spawn_lateral_offset_max_frac SIM_DEFAULT(1.0); /* spawn lateral offset, fraction of half the lane width */
     double spawn_heading_max_deg SIM_DEFAULT(30.0);        /* spawn heading offset, deg */
     double pose_noise_xy_m SIM_DEFAULT(0.025);             /* per-step position noise std, m; 0 disables */

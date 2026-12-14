@@ -1469,7 +1469,8 @@ void check_human_pose_reward_of_an_ego_on_its_log(int place_all_partners, SimHum
         // reference too)
         if (sim_vec_env_episode_logs(with.vec, &log, 1) == 1) {
             ++logs;
-            CHECK_EQ(log.values.count, SIM_LOG_KEY_CAPACITY);
+            // (vehicle types off: the log ends with the human-pose keys)
+            CHECK_EQ(log.values.count, log_key("human_pose_share") + 1);
             CHECK_NEAR(static_cast<double>(log.values.values[log_key("reward_components/human_pose")]),
                        left_out ? 0.0 : static_cast<double>(per_step) * episode_steps, 1e-5);
             CHECK_NEAR(static_cast<double>(log.values.values[log_key("human_pose_share")]), left_out ? 0.0 : 1.0,

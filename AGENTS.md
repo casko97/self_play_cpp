@@ -314,6 +314,7 @@ Running:
 
 Open, the newest first:
 
+- **Vehicle types and rigs** (2026-12-14, off by default): open on AVX-512: suite, `replay_rerun.txt`, speed. `docs/history/vehicle_types.md`.
 - **Town13's junctions entered in the wrong lane** end 18 of `k_0163_1000`'s 38 unfinished runs; no goals by lane for now
   (user, 2026-12-13). `docs/history/town13_val.md`, "Blocked turns".
 - **Town13's stop signs: `COSIM_STOP_SIGN_LANE_LINES`, on by default** (user, 2026-12-11: "Fix it."; 110f846). With it

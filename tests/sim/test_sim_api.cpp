@@ -6,6 +6,7 @@
 #include "tests/harness/test_harness.hpp"
 
 #include <bit>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -368,6 +369,15 @@ TEST_CASE(validation_rejects_what_the_reference_rejects) {
         {[](SimEnvConfig &c) { c.human_pose_reward_radius_m = NAN; }, human_pose_radii_message},
         {[](SimEnvConfig &c) { c.human_pose_reward_along_radius_m = -2.0; }, human_pose_radii_message},
         {[](SimEnvConfig &c) { c.human_pose_reward_along_radius_m = INFINITY; }, human_pose_radii_message},
+        {[](SimEnvConfig &c) { c.vehicle_weight_truck = -1.0; }, "vehicle_weight_truck must be finite and >= 0"},
+        {[](SimEnvConfig &c) { c.vehicle_weight_bus = NAN; }, "vehicle_weight_bus must be finite and >= 0"},
+        {[](SimEnvConfig &c) { c.vehicle_weight_generic = 0.0; }, "vehicle_weight_* keys must sum to a positive value"},
+        {[](SimEnvConfig &c) { c.control_limit_scale_spread = 0.9; }, "control_limit_scale_spread must be in [1, 3]"},
+        {[](SimEnvConfig &c) { c.control_limit_scale_spread = 3.5; }, "control_limit_scale_spread must be in [1, 3]"},
+        {[](SimEnvConfig &c) { c.max_articulation_angle_rad = 0.0; }, "max_articulation_angle_rad must be in (0, pi]"},
+        {[](SimEnvConfig &c) { c.max_articulation_angle_rad = 3.5; }, "max_articulation_angle_rad must be in (0, pi]"},
+        {[](SimEnvConfig &c) { c.vehicle_weight_tractor_trailer = 1.0; c.non_sdc_controller = SIM_CONTROLLER_IDM; },
+         "vehicle_weight_tractor_trailer > 0 needs the policy"},
     };
     for (const Case &test_case : cases) {
         SimEnvConfig config{};
@@ -401,10 +411,16 @@ TEST_CASE(log_keys_follow_my_log) {
     // ours: the reward_mode carl keys behind the eval-only ones (sim_api.h)
     CHECK_EQ(std::string(sim_log_key_name(40)), "carl/lane_center_share");
     CHECK_EQ(std::string(sim_log_key_name(43)), "carl/reverse_share");
-    // ours: human_pose_reward's two keys behind those, the last of the capacity
-    CHECK_EQ(SIM_LOG_KEY_CAPACITY, 46);
+    // ours: human_pose_reward's two keys behind those
     CHECK_EQ(std::string(sim_log_key_name(44)), "reward_components/human_pose");
     CHECK_EQ(std::string(sim_log_key_name(45)), "human_pose_share");
+    // ours: the vehicle types' keys behind those, the last of the capacity: 3 of the rigs, then 5 per type
+    CHECK_EQ(SIM_LOG_KEY_CAPACITY, 79);
+    CHECK_EQ(std::string(sim_log_key_name(46)), "trailer_collision_rate");
+    CHECK_EQ(std::string(sim_log_key_name(48)), "articulation_limit_rate");
+    CHECK_EQ(std::string(sim_log_key_name(49)), "vehicle_type/generic/share");
+    CHECK_EQ(std::string(sim_log_key_name(74)), "vehicle_type/tractor_trailer/share");
+    CHECK_EQ(std::string(sim_log_key_name(78)), "vehicle_type/tractor_trailer/episode_return");
     CHECK(sim_log_key_name(SIM_LOG_KEY_CAPACITY) == nullptr);
 }
 
@@ -918,6 +934,103 @@ TEST_CASE(a_cosim_schedules_the_first_light_states_only_and_keeps_those_it_is_se
 
 // The constants the co-sims read through the binding (env_binding.h module constants): constants.h's floats as
 // doubles.
+// Vehicle types and rigs (ours; sim/README.md "Vehicle types and articulated rigs"): obs_ego_inputs extended adds the
+// ego's 5 limit and 6 trailer columns; the weights and the spread change no layout
+TEST_CASE(the_extended_ego_inputs_add_eleven_ego_columns) {
+    SimEnvConfig config{};
+    SimObservationLayout reference{}, layout{};
+    sim_observation_layout(&config, &reference);
+    SimEnvConfig types = config;
+    types.vehicle_weight_truck = types.vehicle_weight_tractor_trailer = 1.0;
+    types.control_limit_scale_spread = 1.5;
+    CHECK(validation_error(types).empty());
+    sim_observation_layout(&types, &layout);
+    CHECK_EQ(layout.row_float_count, reference.row_float_count);
+    types.obs_ego_inputs = SIM_EGO_INPUTS_EXTENDED;
+    sim_observation_layout(&types, &layout);
+    CHECK_EQ(layout.ego_feature_count, reference.ego_feature_count + 11);
+    CHECK_EQ(layout.row_float_count, reference.row_float_count + 11);
+    SimReplayFieldCounts counts{};
+    sim_replay_field_counts(&counts);
+    CHECK_EQ(counts.agent_i32, 11);  // the last: a trailer's tractor slot, -1 for the others
+}
+
+// With every type weighted, rigs among them: the sub-envs step deterministically, the observations stay finite, the
+// log carries the types' keys and the replay frame names each trailer's tractor
+TEST_CASE(vehicle_types_and_rigs_step_and_log) {
+    SimEnvConfig config = small_config(24);
+    config.vehicle_weight_car = config.vehicle_weight_van = config.vehicle_weight_truck = 1.0;
+    config.vehicle_weight_bus = config.vehicle_weight_tractor_trailer = 1.0;
+    config.control_limit_scale_spread = 1.5;
+    config.obs_ego_inputs = SIM_EGO_INPUTS_EXTENDED;
+    REQUIRE(validation_error(config).empty());
+    const std::vector<std::string> maps = {reference_map("opendrive__Town01.bin")};
+    config.num_maps = 1;
+    Buffers first(config), second(config);
+    std::string error;
+    SimVecEnv *vec_a = create_vec_env(config, maps, 7, first, &error);
+    SimVecEnv *vec_b = create_vec_env(config, maps, 7, second, &error);
+    REQUIRE(vec_a != nullptr && vec_b != nullptr);
+    sim_vec_env_reset(vec_a, nullptr);
+    sim_vec_env_reset(vec_b, nullptr);
+
+    SimReplayFieldCounts counts{};
+    sim_replay_field_counts(&counts);
+    const int agents = 64;
+    std::vector<float> agent_f32(static_cast<size_t>(agents * counts.agent_f32));
+    std::vector<int32_t> agent_i32(static_cast<size_t>(agents * counts.agent_i32));
+    std::vector<float> metrics_f32(static_cast<size_t>(agents * counts.metrics_f32));
+    std::vector<int16_t> traffic_i16(static_cast<size_t>(counts.traffic_i16));
+    std::vector<float> goals_f32(static_cast<size_t>(agents * config.num_goals * counts.goal_xy));
+    std::vector<float> rewards_f32(static_cast<size_t>(agents * counts.reward_f32));
+    std::vector<float> coefs_f32(static_cast<size_t>(agents * counts.reward_coefs));
+    sim_vec_env_replay_frame(vec_a, 0, agents, 1, config.num_goals, agent_f32.data(), agent_i32.data(),
+                             metrics_f32.data(), traffic_i16.data(), goals_f32.data(), rewards_f32.data(),
+                             coefs_f32.data());
+    int trailers = 0;
+    for (int agent = 0; agent < agents; ++agent) {
+        const int32_t *row = agent_i32.data() + static_cast<size_t>(agent * counts.agent_i32);
+        if (row[2] != 1) continue;  // sim_valid: rows past the sub-environment's agents are zeros
+        const int32_t tractor = row[counts.agent_i32 - 1];
+        if (tractor >= 0) {
+            ++trailers;
+            CHECK(tractor < agent);  // the trailer slots follow the policy slots
+        }
+    }
+    CHECK(trailers > 0);
+
+    int logs = 0;
+    for (int step = 0; step < 60; ++step) {
+        for (size_t idx = 0; idx < first.actions.size(); ++idx) {
+            first.actions[idx] = second.actions[idx] = static_cast<float>((step * 7 + static_cast<int>(idx)) % 5) * 0.4f - 0.8f;
+        }
+        sim_vec_env_step(vec_a);
+        sim_vec_env_step(vec_b);
+        SimLogValues log_a, log_b;
+        const int emitted_a = sim_vec_env_log(vec_a, 1.0f, &log_a);
+        const int emitted_b = sim_vec_env_log(vec_b, 1.0f, &log_b);
+        CHECK_EQ(emitted_a, emitted_b);
+        if (emitted_a) {
+            ++logs;
+            CHECK_EQ(log_a.count, SIM_LOG_KEY_CAPACITY);
+            CHECK(std::memcmp(log_a.values, log_b.values, sizeof log_a.values) == 0);
+            CHECK(std::isfinite(log_a.values[46]));  // trailer_collision_rate: rigs are on
+            float share_sum = 0.0f;  // every type has a weight (generic its default 1)
+            for (int type = 0; type < 6; ++type) {
+                share_sum += log_a.values[49 + 5 * type];  // vehicle_type/<name>/share: the type's share of the agents
+            }
+            CHECK(std::fabs(share_sum - 1.0f) < 1e-4f);
+        }
+    }
+    CHECK(logs > 0);
+    CHECK_ARRAY_EQ(first.observations, second.observations);
+    bool finite = true;
+    for (float value : first.observations) finite = finite && std::isfinite(value);
+    CHECK(finite);
+    sim_vec_env_destroy(vec_a);
+    sim_vec_env_destroy(vec_b);
+}
+
 TEST_CASE(the_cosim_constants_are_the_bindings) {
     SimCosimConstants constants{};
     sim_cosim_constants(&constants);

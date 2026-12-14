@@ -142,6 +142,28 @@ static const float SWERVE_JERK_LONG[NUM_SWERVE_JERK_LONG] = {-15.0f, 0.0f};
 // and take from the car what the reference's can do at once, 5 m/s^2 of braking and 4 of cornering
 #define GRIP_EVAL_MPS2 8.0f
 
+// Vehicle types and articulated rigs (ours, after OpenGigaflow's branch articulated-vehicle; sim/README.md "Vehicle
+// types and articulated rigs"). The table is VEHICLE_TYPES (datatypes.h); env.vehicle_weight_<name> weighs its rows.
+// Generic is the reference's car: its sizes are TRAIN_SPAWN_*, its limits the constants above.
+#define NUM_VEHICLE_TYPES 6
+#define VEHICLE_TYPE_GENERIC 0
+#define VEHICLE_TYPE_CAR 1
+#define VEHICLE_TYPE_VAN 2
+#define VEHICLE_TYPE_TRUCK 3
+#define VEHICLE_TYPE_BUS 4
+#define VEHICLE_TYPE_TRACTOR_TRAILER 5
+// env.control_limit_scale_spread a: the steering rate and the three jerks are nominal x X(a), X(a) = 0.5 U(1/a, 1) +
+// 0.5 U(1, a); a in [1, this]
+#define CONTROL_LIMIT_SCALE_SPREAD_MAX 3.0f
+// Rigs: a policy tractor pulls a trailer held in a static agent slot of its own (articulated.h)
+#define RIG_ROLE_NONE 0
+#define RIG_ROLE_TRACTOR 1
+#define RIG_ROLE_TRAILER 2
+#define TRAILER_KINGPIN_FROM_FRONT_M 1.0f // the hitch point, back from the trailer's front
+#define TRAILER_SUBSTEP_MAX_DISTANCE_M 0.25f
+#define TRAILER_SUBSTEP_MAX_SECONDS 0.02f
+#define TRAILER_MAX_SUBSTEPS 64
+
 // exported for alpasim-training, which reads the steering obs normalizer as STEERING_VALUES[-1]
 #define NUM_STEERING_ACTIONS 9
 static const float STEERING_VALUES[NUM_STEERING_ACTIONS]
@@ -319,6 +341,14 @@ static const int ROAD_OFFSETS[ROAD_QUERY_CELL_COUNT][2]
 // Ours (env.obs_measured_motion; sim/README.md "The car's options"): columns behind the ego's for what the car really
 // does, beside the steering and the accelerations it commands: yaw rate, longitudinal and lateral acceleration
 #define MEASURED_MOTION_OBS_FEATURES 3
+// Ours (env.obs_ego_inputs extended; sim/README.md "Vehicle types and articulated rigs"): behind those, the ego's limits
+// that no other column tells (accel cap, steering rate, the jerks for accelerating, braking and steering) and its trailer
+// (has trailer, length, hitch offset, hitch to axle, articulation angle and rate; zeros without one)
+#define EGO_LIMIT_FEATURES 5
+#define EGO_TRAILER_FEATURES 6
+#define EGO_EXTENDED_FEATURES (EGO_LIMIT_FEATURES + EGO_TRAILER_FEATURES)
+#define OBS_NORM_CONTROL_LIMIT_DEFAULT_MULTIPLE 2.0f // a limit at this multiple of generic's nominal observes as 1
+#define OBS_NORM_ARTICULATION_RATE_RADPS 1.0f
 #define LANE_FEATURES 9
 #define LANE_SPEED_LIMIT_FEATURES 1 // the lane's speed limit, after the LANE_FEATURES columns
 #define LANE_ROW_FEATURES (LANE_FEATURES + LANE_SPEED_LIMIT_FEATURES)
@@ -444,8 +474,10 @@ static const int ROAD_OFFSETS[ROAD_QUERY_CELL_COUNT][2]
 #define AGENT_F32_GOAL_RADIUS_IDX 12
 // sim_x/y/z, heading, length, width, speed, steering, accel_long, accel_lat, jerk_long, jerk_lat, goal_radius
 #define AGENT_F32_FIELDS 13
-// id, type, sim_valid, active_agent, stopped, removed, lane_idx, active_idx, blindness_active, braking_active
-#define AGENT_I32_FIELDS 10
+#define AGENT_I32_RIG_TRACTOR_IDX 10 // on a trailer's row its tractor's agent index, else -1
+// id, type, sim_valid, active_agent, stopped, removed, lane_idx, active_idx, blindness_active, braking_active,
+// rig_tractor_idx
+#define AGENT_I32_FIELDS 11
 #define GOAL_XY_FIELDS 2 // goal x, y per goal slot; reached slots stay zeroed
 #define METRICS_F32_FIELDS NUM_METRICS
 #define TRAFFIC_I16_FIELDS 3 // is_valid, type, state

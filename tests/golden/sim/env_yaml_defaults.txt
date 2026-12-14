@@ -19,6 +19,15 @@ steer_lag_random_max_s null null
 accel_lag_random_max_s null null
 steer_offset_random_max_rad null null
 obs_measured_motion bool false
+vehicle_weight_generic float 0x1.0000000000000p+0
+vehicle_weight_car float 0x0.0p+0
+vehicle_weight_van float 0x0.0p+0
+vehicle_weight_truck float 0x0.0p+0
+vehicle_weight_bus float 0x0.0p+0
+vehicle_weight_tractor_trailer float 0x0.0p+0
+control_limit_scale_spread float 0x1.0000000000000p+0
+max_articulation_angle_rad float 0x1.3851eb851eb85p+0
+obs_ego_inputs str base
 spawn_lateral_offset_max_frac float 0x1.0000000000000p+0
 spawn_heading_max_deg float 0x1.e000000000000p+4
 pose_noise_xy_m float 0x1.999999999999ap-6

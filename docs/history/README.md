@@ -12,6 +12,7 @@ new topic, a line for it in the table below.
 
 | File | What it logs | Written |
 |---|---|---|
+| `vehicle_types.md` | Porting OpenGigaflow's vehicle types and tractor-trailer rigs: the branch, the user's two decisions, what differs from the branch, the development | 2026-12-14 |
 | `human_pose_reward.md` | The reward for being where the human is in log replay: the local tests behind the rate, and the full run `k_0154_1000` | 2026-12-09 |
 | `highway_130.md` | Driving up to 130 km/h on highways: where it stood on 2026-12-08, the runs `k_0146_1000` to `k_0151_1000`, what a log's end is worth (`k_0153_1000`), what was proposed to delete. Its tests from "Why it does not drive faster" to "The stop at the last goal" are in `log_replay.md` | 2026-12-08 and 09 |
 | `selfplay_loss.md` | Why the log-replay runs are half as safe in self-play: Town07's jams, Town02's collisions | 2026-12-08 |

@@ -117,6 +117,28 @@ TEST_CASE(model_files_use_state_dict_names_and_only_the_newest_is_kept) {
     CHECK(!checkpoint_copy_file(dir + "/missing", copy_path).has_value());
 }
 
+// env.obs_ego_inputs extended (ours, sim/README.md "Vehicle types and articulated rigs") widens the ego's encoder by
+// 11 columns: a model of the other width is refused by the shape of that encoder's first weight, either way
+TEST_CASE(a_model_of_another_ego_width_is_refused_by_the_ego_encoders_shape) {
+    PolicySizes sizes;
+    PolicyObservationLayout base_observation;
+    PolicyObservationLayout extended_observation;
+    extended_observation.ego_feature_count = base_observation.ego_feature_count + 11;
+    extended_observation.row_float_count = base_observation.row_float_count + 11;
+    const ParamLayout base = param_layout(policy_shape(base_observation, sizes));
+    const ParamLayout extended = param_layout(policy_shape(extended_observation, sizes));
+    CHECK_EQ(extended.tensors.size(), base.tensors.size());
+    int case_idx = 0;
+    for (auto [saved, loaded] : {std::pair{&base, &extended}, std::pair{&extended, &base}}) {
+        std::string dir = scratch_dir(std::format("checkpoint_ego_width_{}", case_idx++).c_str());
+        auto model_path = checkpoint_save_model(dir, *saved, ramp(saved->total_count, 0.001f), 10);
+        REQUIRE(model_path.has_value());
+        auto model = checkpoint_load_model(*model_path, *loaded);
+        CHECK(!model.has_value());
+        if (!model) CHECK(model.error().find("ego_encoder.0.weight") != std::string::npos);
+    }
+}
+
 TEST_CASE(files_of_another_network_design_are_refused) {
     PolicySizes sizes;
     auto layout_of = [&](TrunkActivation activation, EncoderNorm norm) {

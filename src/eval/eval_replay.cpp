@@ -331,11 +331,15 @@ ReplayLayout replay_layout(const EvalReplayCapture &env, const EvalReplayPolicy 
     field("num_goals", std::to_string(config.num_goals));
     field("reward_conditioning", config.reward_conditioning ? "true" : "false");
     field("obs_slots_partners_n", std::to_string(config.obs_slots_partners_n));
-    // the ego's columns (with env.obs_measured_motion three more), then this many of the coefficients and the drawn
+    // the ego's columns (with env.obs_measured_motion three more, with env.obs_ego_inputs extended eleven), then this many of the coefficients and the drawn
     // limits (sim_observation_layout)
     SimObservationLayout layout{};
     sim_observation_layout(&config, &layout);
     field("ego_dim", std::to_string(layout.ego_feature_count));
+    // the blocks behind the ego's own 11 columns, in row order, which the page labels
+    field("ego_blocks", std::format("[{}{}{}]", config.obs_measured_motion ? json_text("measured_motion") : std::string(),
+                                    config.obs_measured_motion && config.obs_ego_inputs == SIM_EGO_INPUTS_EXTENDED ? "," : "",
+                                    config.obs_ego_inputs == SIM_EGO_INPUTS_EXTENDED ? json_text("extended") : std::string()));
     field("reward_coef_count",
           std::to_string(config.reward_conditioning ? layout.reward_coefficient_count : features.reward_coefs));
     // only for a run with the car's options (sim/README.md): the names of the drawn limits' columns, which the page

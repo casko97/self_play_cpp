@@ -78,6 +78,16 @@ struct Log {
     // maximum it earned (an agent's log holds the sum over its steps; add_log divides)
     float reward_human_pose;
     float human_pose_share;
+    // Vehicle types and rigs (ours): an agent's log holds whether its trailer left the road or hit something and its
+    // steps at the articulation limit; the episode's log the rates and, per type, its agents and their outcomes (add_log)
+    float trailer_collision_rate;
+    float trailer_offroad_rate;
+    float articulation_limit_rate;
+    float vehicle_type_count[NUM_VEHICLE_TYPES];
+    float vehicle_type_collision[NUM_VEHICLE_TYPES];
+    float vehicle_type_offroad[NUM_VEHICLE_TYPES];
+    float vehicle_type_score[NUM_VEHICLE_TYPES];
+    float vehicle_type_episode_return[NUM_VEHICLE_TYPES];
 };
 
 struct GridMapEntity {
@@ -287,6 +297,26 @@ struct Drive {
     float accel_lag_random_max_s;
     float steer_offset_random_max_rad;
     int obs_measured_motion; // 1: the ego's block has MEASURED_MOTION_OBS_FEATURES columns more
+    // Vehicle types and articulated rigs (ours; sim/README.md "Vehicle types and articulated rigs"). The weights are the
+    // env keys vehicle_weight_<name>; init_vehicle_types derives the rest. vehicle_types_on (a type but generic has a
+    // weight) widens the told limits' columns wherever the model runs; vehicle_limits_active (types on or a spread above
+    // 1, in training's self-play with policy cars) draws types and limits and makes move_dynamics read them;
+    // rigs_active adds the trailer slots
+    float vehicle_type_weight[NUM_VEHICLE_TYPES];
+    float control_limit_scale_spread;
+    float max_articulation_angle_rad;
+    int obs_ego_extended; // 1: the ego's block has EGO_EXTENDED_FEATURES columns more (env.obs_ego_inputs extended)
+    int vehicle_types_on;
+    int vehicle_limits_active;
+    int rigs_active;
+    int trailer_slots;          // rigs_active: one per policy slot, behind the partner and pedestrian slots
+    int first_trailer_slot_idx; // the trailer of policy slot i is agents[first_trailer_slot_idx + i]
+    // the smallest and the largest type factor (nominal / generic's) among the weighted types, for the told columns of
+    // the braking, steering and lateral limits (1 without types); the braking column's top is the largest of the
+    // weighted types' factor x env.brake_limit_random_max_mps2, each capped at its type's brake_top_mps2
+    float brake_factor_min, brake_obs_top_mps2;
+    float steer_factor_min, steer_factor_max;
+    float lateral_factor_min, lateral_factor_max;
     int goal_reach_requires_speed;  // 1: final goal is consumed only below goal speed (paper semantics)
     int parking_goals;              // 1: a set's last goal counts at any speed or is a parking goal (draw_parking_goal); 0: the
                                     // reference's rule
@@ -607,6 +637,11 @@ static void invalidate_agent(Agent *agent) {
     agent->sim_valid = 0;
 }
 
+// The other body of an agent's rig (ours, articulated.h), or -2 for a single body: an index no agent has
+static inline int rig_partner_of(const Agent *agent) {
+    return agent->rig_role != RIG_ROLE_NONE ? agent->rig_partner_idx : -2;
+}
+
 static void copy_pose_to_prev(Agent *agent) {
     agent->prev_x = agent->sim_x;
     agent->prev_y = agent->sim_y;
@@ -657,11 +692,46 @@ static inline float compute_log_yaw_rate(Agent *agent, int timestep, float dt) {
 // key each of them is the reference's constant, and the agent's field is not read.
 
 static inline float steer_limit_rad(const Drive *env, const Agent *agent) {
-    return env->steer_limit_random_max_rad > 0.0f ? agent->steer_limit_rad : MAX_STEERING_ANGLE_RAD;
+    return env->steer_limit_random_max_rad > 0.0f || env->vehicle_limits_active ? agent->steer_limit_rad
+                                                                                : MAX_STEERING_ANGLE_RAD;
 }
 
 static inline float lateral_limit_mps2(const Drive *env, const Agent *agent) {
-    return env->lateral_limit_random_max_mps2 > 0.0f ? agent->lateral_limit_mps2 : ACCEL_LAT_LIMIT[1];
+    return env->lateral_limit_random_max_mps2 > 0.0f || env->vehicle_limits_active ? agent->lateral_limit_mps2
+                                                                                   : ACCEL_LAT_LIMIT[1];
+}
+
+// ---- Vehicle types (ours; sim/README.md "Vehicle types and articulated rigs"): without env->vehicle_limits_active
+// each of these is the reference's constant and the agent's field is not read
+
+// The positive acceleration cap: the type's nominal one (the reference's 2.5 m/s^2 for generic) times C_acc, at most its
+// type's accel_cap_top_mps2 (none for generic: fminf with INFINITY keeps the product's bits)
+static inline float accel_cap_mps2(const Drive *env, const Agent *agent, float c_acc) {
+    return env->vehicle_limits_active ? fminf(agent->accel_nominal_mps2 * c_acc, agent->accel_cap_top_mps2)
+                                      : ACCEL_LONG_LIMIT[1] * c_acc;
+}
+
+static inline float steer_rate_limit_radps(const Drive *env, const Agent *agent) {
+    return env->vehicle_limits_active ? agent->steer_rate_limit_radps : MAX_STEERING_RATE_RADPS;
+}
+
+// What a braking action of -1 and a throttle action of 1 ask for, magnitudes
+static inline float jerk_brake_mps3(const Drive *env, const Agent *agent) {
+    return env->vehicle_limits_active ? agent->jerk_brake_mps3 : -JERK_LONG[0];
+}
+
+static inline float jerk_accel_mps3(const Drive *env, const Agent *agent) {
+    return env->vehicle_limits_active ? agent->jerk_accel_mps3 : JERK_LONG[NUM_JERK_LONG_ACTIONS - 1];
+}
+
+// What a lateral action of 1 asks for: the swerve's jerk with env.swerve_jerk_mps3, else JERK_LAT's 4, times the
+// agent's lateral jerk over generic's
+static inline float jerk_lat_mps3(const Drive *env, const Agent *agent) {
+    float base = env->swerve_jerk_mps3 > 0.0f ? env->swerve_jerk_mps3 : JERK_LAT[NUM_JERK_LAT_ACTIONS - 1];
+    if (!env->vehicle_limits_active) {
+        return base;
+    }
+    return base * (agent->jerk_lat_mps3 / JERK_LAT[NUM_JERK_LAT_ACTIONS - 1]);
 }
 
 // An understeering car turns by its steering angle's curvature divided by this
@@ -874,6 +944,8 @@ static void update_agent_z(Drive *env, Agent *agent) {
     }
     agent->sim_z = sum_z / check_count;
 }
+
+#include "articulated.h"
 
 static int pick_random_exit_lane(
     Rng *rng_state,
@@ -2033,10 +2105,12 @@ static int collision_check(Drive *env, int agent_idx) {
     float ego_disp = compute_euclidean_distance(agent->sim_x, agent->sim_y, agent->prev_x, agent->prev_y);
 
     // Linear over all actors; pair radius quick-check prunes before OBB SAT.
+    // ours: a tractor and its own trailer overlap at the hitch by construction (rig_partner_of)
+    int own_partner_idx = rig_partner_of(agent);
     for (int i = 0; i < env->num_agents; i++) {
         int index = (i < env->active_agent_count) ? env->active_agent_indices[i]
                                                   : env->static_agent_indices[i - env->active_agent_count];
-        if (index == agent_idx) {
+        if (index == agent_idx || index == own_partner_idx) {
             continue;
         }
 
@@ -2117,6 +2191,53 @@ static bool is_at_fault_collision(Drive *env, int agent_idx, int other_idx) {
     return edge_dist > MULTI_LANE_THRESHOLD;
 }
 
+// Ours (articulated.h): the speeds at which a trailer and the agent it touches close on each other, along the outward
+// normal of the trailer's face that is struck
+static void trailer_contact_closing_speeds(Drive *env, int trailer_idx, int other_idx, float *trailer_closing_mps,
+                                           float *other_closing_mps) {
+    Agent *trailer = &env->agents[trailer_idx];
+    Agent *other = &env->agents[other_idx];
+    float local_x, local_y;
+    project_point_to_ego_frame(trailer, other->sim_x, other->sim_y, &local_x, &local_y);
+    float half_length_m = 0.5f * trailer->sim_length;
+    float half_width_m = 0.5f * trailer->sim_width;
+    // the struck face is the one the other agent's centre lies furthest beyond; its outward normal, trailer frame
+    bool side_face = fabsf(local_y) - half_width_m >= fabsf(local_x) - half_length_m;
+    float normal_local_x = side_face ? 0.0f : copysignf(1.0f, local_x);
+    float normal_local_y = side_face ? copysignf(1.0f, local_y) : 0.0f;
+    float normal_x = normal_local_x * trailer->cos_heading - normal_local_y * trailer->sin_heading;
+    float normal_y = normal_local_x * trailer->sin_heading + normal_local_y * trailer->cos_heading;
+
+    float contact_local_x = fmaxf(-half_length_m, fminf(half_length_m, local_x));
+    float contact_local_y = fmaxf(-half_width_m, fminf(half_width_m, local_y));
+    float contact_offset_x = contact_local_x * trailer->cos_heading - contact_local_y * trailer->sin_heading;
+    float contact_offset_y = contact_local_x * trailer->sin_heading + contact_local_y * trailer->cos_heading;
+    float yaw_rate_radps = heading_difference_rad(trailer->prev_cos_heading, trailer->prev_sin_heading,
+                                                  trailer->cos_heading, trailer->sin_heading)
+        / env->dt;
+    float contact_vx = trailer->sim_vx - yaw_rate_radps * contact_offset_y;
+    float contact_vy = trailer->sim_vy + yaw_rate_radps * contact_offset_x;
+    *trailer_closing_mps = contact_vx * normal_x + contact_vy * normal_y;
+    *other_closing_mps = -(other->sim_vx * normal_x + other->sim_vy * normal_y);
+}
+
+// The reference's rule between single bodies; with a trailer involved, the body that closes faster is at fault: a
+// trailer that sweeps into a car is the rig's fault, a car that drives into a trailer the car's
+static bool is_collision_at_fault(Drive *env, int body_idx, int other_idx) {
+    bool body_is_trailer = env->agents[body_idx].rig_role == RIG_ROLE_TRAILER;
+    bool other_is_trailer = env->agents[other_idx].rig_role == RIG_ROLE_TRAILER;
+    if (!body_is_trailer && !other_is_trailer) {
+        return is_at_fault_collision(env, body_idx, other_idx);
+    }
+    int trailer_idx = body_is_trailer ? body_idx : other_idx;
+    int touched_idx = body_is_trailer ? other_idx : body_idx;
+    float trailer_closing_mps, touched_closing_mps;
+    trailer_contact_closing_speeds(env, trailer_idx, touched_idx, &trailer_closing_mps, &touched_closing_mps);
+    float body_closing_mps = body_is_trailer ? trailer_closing_mps : touched_closing_mps;
+    float partner_closing_mps = body_is_trailer ? touched_closing_mps : trailer_closing_mps;
+    return body_closing_mps > AGENT_STOPPED_SPEED_THRESHOLD && body_closing_mps > partner_closing_mps;
+}
+
 static inline void compute_pairwise_ttc(Agent *ego, Agent *other) {
     if (other->sim_x == INVALID_POSITION) {
         return;
@@ -2184,7 +2305,7 @@ static void compute_agent_ttc(Drive *env, int agent_idx) {
     for (int j = 0; j < env->num_agents; j++) {
         int other_idx = (j < env->active_agent_count) ? env->active_agent_indices[j]
                                                       : env->static_agent_indices[j - env->active_agent_count];
-        if (other_idx == agent_idx) {
+        if (other_idx == agent_idx || other_idx == rig_partner_of(agent)) {
             continue;
         }
         compute_pairwise_ttc(agent, &env->agents[other_idx]);
@@ -2309,6 +2430,17 @@ static void add_log(Drive *env) {
         }
         episode_log.reward_human_pose += env->logs[i].reward_human_pose;
         episode_log.human_pose_share += env->logs[i].human_pose_share / safe_timestep;
+        // ours: vehicle types and rigs (sim_api.h's keys for them divide the per-type sums by the type's count)
+        episode_log.trailer_collision_rate += env->logs[i].trailer_collision_rate;
+        episode_log.trailer_offroad_rate += env->logs[i].trailer_offroad_rate;
+        episode_log.articulation_limit_rate += env->logs[i].articulation_limit_rate / safe_timestep;
+        int type_idx = agent->vehicle_type_idx;
+        episode_log.vehicle_type_count[type_idx] += 1.0f;
+        episode_log.vehicle_type_collision[type_idx] += (float) collided;
+        episode_log.vehicle_type_offroad[type_idx] += (float) offroad;
+        episode_log.vehicle_type_score[type_idx]
+            += (num_goals_reached >= env->num_goals && !agent->removed && !agent->stopped) ? 1.0f : 0.0f;
+        episode_log.vehicle_type_episode_return[type_idx] += env->logs[i].episode_return;
         episode_log.n += 1;
     }
 
@@ -2331,7 +2463,8 @@ static inline void sample_erratic_flags(Drive *env, Agent *agent) {
 // The braking limit per agent (ours). The floor of the longitudinal acceleration: the reference's constant unless the
 // limit is drawn per agent.
 static inline float accel_long_floor(const Drive *env, const Agent *agent) {
-    return env->brake_limit_random_max_mps2 > 0.0f ? -agent->brake_limit_mps2 : ACCEL_LONG_LIMIT[0];
+    return env->brake_limit_random_max_mps2 > 0.0f || env->vehicle_limits_active ? -agent->brake_limit_mps2
+                                                                                 : ACCEL_LONG_LIMIT[0];
 }
 
 // A drawn limit's observation column: -1 at the low end of its draw, 1 at the high one (as write_reward_target_obs
@@ -2342,7 +2475,13 @@ static inline float limit_obs(float limit, float lo, float hi) {
 }
 
 // The braking limit's: -1 at the reference's limit, 1 at env.brake_limit_random_max_mps2
+// With vehicle types each told limit's range runs from the smallest type factor times the draw's low end to the largest
+// times the key (init_vehicle_types), so that no weighted type leaves it
 static inline float brake_limit_obs(const Drive *env, const Agent *agent) {
+    if (env->vehicle_types_on) {
+        return limit_obs(agent->brake_limit_mps2, env->brake_factor_min * -ACCEL_LONG_LIMIT[0],
+                         env->brake_obs_top_mps2);
+    }
     return limit_obs(agent->brake_limit_mps2, -ACCEL_LONG_LIMIT[0], env->brake_limit_random_max_mps2);
 }
 
@@ -2359,10 +2498,16 @@ static inline int write_limit_obs(const Drive *env, const Agent *agent, float *o
         obs[obs_idx++] = brake_limit_obs(env, agent);
     }
     if (env->steer_limit_random_max_rad > 0.0f) {
-        obs[obs_idx++] = limit_obs(agent->steer_limit_rad, STEER_LIMIT_RANDOM_MIN_RAD, env->steer_limit_random_max_rad);
+        obs[obs_idx++] = env->vehicle_types_on
+            ? limit_obs(agent->steer_limit_rad, env->steer_factor_min * STEER_LIMIT_RANDOM_MIN_RAD,
+                        env->steer_factor_max * env->steer_limit_random_max_rad)
+            : limit_obs(agent->steer_limit_rad, STEER_LIMIT_RANDOM_MIN_RAD, env->steer_limit_random_max_rad);
     }
     if (env->lateral_limit_random_max_mps2 > 0.0f) {
-        obs[obs_idx++] = limit_obs(agent->lateral_limit_mps2, ACCEL_LAT_LIMIT[1], env->lateral_limit_random_max_mps2);
+        obs[obs_idx++] = env->vehicle_types_on
+            ? limit_obs(agent->lateral_limit_mps2, env->lateral_factor_min * ACCEL_LAT_LIMIT[1],
+                        env->lateral_factor_max * env->lateral_limit_random_max_mps2)
+            : limit_obs(agent->lateral_limit_mps2, ACCEL_LAT_LIMIT[1], env->lateral_limit_random_max_mps2);
     }
     return obs_idx;
 }
@@ -2428,6 +2573,123 @@ static inline float sample_accel_scale(Drive *env) {
     return sample_uniform(&env->rng_state, 1.0f, env->accel_scale_random_max);
 }
 
+// ---- Vehicle types (ours, after OpenGigaflow's branch articulated-vehicle; sim/README.md "Vehicle types and
+// articulated rigs")
+
+// A type's factor on one of the four limits that are drawn as the generic car's: its nominal value over generic's
+static inline float vehicle_type_brake_factor(int type_idx) {
+    return VEHICLE_TYPES[type_idx].max_brake_mps2 / VEHICLE_TYPES[VEHICLE_TYPE_GENERIC].max_brake_mps2;
+}
+
+static inline float vehicle_type_steer_factor(int type_idx) {
+    return VEHICLE_TYPES[type_idx].max_steering_angle_rad / VEHICLE_TYPES[VEHICLE_TYPE_GENERIC].max_steering_angle_rad;
+}
+
+static inline float vehicle_type_lateral_factor(int type_idx) {
+    return VEHICLE_TYPES[type_idx].max_lat_accel_mps2 / VEHICLE_TYPES[VEHICLE_TYPE_GENERIC].max_lat_accel_mps2;
+}
+
+// Derives from the weights, the spread and the env's mode what the types do here (the Drive fields' comment). Called
+// once the env's keys, mode and controllers are set (sim.c; tests that build a Drive by hand call it too)
+static void init_vehicle_types(Drive *env) {
+    env->vehicle_types_on = 0;
+    for (int t = 0; t < NUM_VEHICLE_TYPES; t++) {
+        if (t != VEHICLE_TYPE_GENERIC && env->vehicle_type_weight[t] > 0.0f) {
+            env->vehicle_types_on = 1;
+        }
+    }
+    env->brake_factor_min = 1.0f;
+    env->brake_obs_top_mps2 = env->brake_limit_random_max_mps2;
+    env->steer_factor_min = env->steer_factor_max = 1.0f;
+    env->lateral_factor_min = env->lateral_factor_max = 1.0f;
+    bool first = true;
+    for (int t = 0; env->vehicle_types_on && t < NUM_VEHICLE_TYPES; t++) {
+        if (!(env->vehicle_type_weight[t] > 0.0f)) {
+            continue;
+        }
+        float brake = vehicle_type_brake_factor(t), steer = vehicle_type_steer_factor(t);
+        float lateral = vehicle_type_lateral_factor(t);
+        env->brake_factor_min = first ? brake : fminf(env->brake_factor_min, brake);
+        float brake_top = fminf(brake * env->brake_limit_random_max_mps2, VEHICLE_TYPES[t].brake_top_mps2);
+        env->brake_obs_top_mps2 = first ? brake_top : fmaxf(env->brake_obs_top_mps2, brake_top);
+        env->steer_factor_min = first ? steer : fminf(env->steer_factor_min, steer);
+        env->steer_factor_max = first ? steer : fmaxf(env->steer_factor_max, steer);
+        env->lateral_factor_min = first ? lateral : fminf(env->lateral_factor_min, lateral);
+        env->lateral_factor_max = first ? lateral : fmaxf(env->lateral_factor_max, lateral);
+        first = false;
+    }
+    // training's self-play: the evaluations and the co-simulations drive the generic car, log replay its recorded one
+    bool self_play = env->simulation_mode == SIMULATION_MODE_GIGAFLOW && (!env->eval_mode || env->eval_training_render)
+        && env->cosim_partner_slots == 0 && !env->cosim_eval_semantics;
+    env->vehicle_limits_active
+        = self_play && (env->vehicle_types_on || env->control_limit_scale_spread > 1.0f);
+    env->rigs_active = env->vehicle_limits_active && env->vehicle_type_weight[VEHICLE_TYPE_TRACTOR_TRAILER] > 0.0f
+        && env->sdc_controller == CONTROLLER_POLICY && env->non_sdc_controller == CONTROLLER_POLICY;
+}
+
+// A type by weight at spawn: generic, without a draw, unless types are active
+static int sample_vehicle_type(Drive *env) {
+    if (!env->vehicle_limits_active || !env->vehicle_types_on) {
+        return VEHICLE_TYPE_GENERIC;
+    }
+    float total_weight = 0.0f;
+    int last_weighted = VEHICLE_TYPE_GENERIC;
+    for (int t = 0; t < NUM_VEHICLE_TYPES; t++) {
+        total_weight += env->vehicle_type_weight[t];
+        last_weighted = env->vehicle_type_weight[t] > 0.0f ? t : last_weighted;
+    }
+    float threshold = rng_uniform_f32(&env->rng_state) * total_weight;
+    float cumulative_weight = 0.0f;
+    for (int t = 0; t < NUM_VEHICLE_TYPES; t++) {
+        cumulative_weight += env->vehicle_type_weight[t];
+        if (env->vehicle_type_weight[t] > 0.0f && threshold < cumulative_weight) {
+            return t;
+        }
+    }
+    return last_weighted; // float rounding can leave the threshold at the total
+}
+
+// A degenerate range draws nothing
+static float sample_range(Rng *rng_state, VehicleRange range) {
+    if (range.min_val == range.max_val) {
+        return range.min_val;
+    }
+    return sample_uniform(rng_state, range.min_val, range.max_val);
+}
+
+// X(a) of env.control_limit_scale_spread: 1 without a draw at a = 1 or without reward_randomization
+static float sample_limit_scale(Drive *env) {
+    if (!(env->control_limit_scale_spread > 1.0f) || !env->reward_randomization) {
+        return 1.0f;
+    }
+    return sample_mixed_uniform(&env->rng_state, env->control_limit_scale_spread);
+}
+
+// Called with the coefficients' draw, behind the braking limit's and the car's. The braking, steering and lateral limits
+// are the drawn ones (the reference's constants where their keys are off) times the type factor; the accel cap is the
+// type's nominal one (C_acc stays the coefficient); the steering rate and the jerks are nominal x X(spread), drawn in
+// this order. The braking limit and the accel cap stop at the type's tops (VehicleType). Nothing is drawn or written
+// without vehicle_limits_active
+static void apply_vehicle_type_limits(Drive *env, Agent *agent) {
+    if (!env->vehicle_limits_active) {
+        return;
+    }
+    int t = agent->vehicle_type_idx;
+    const VehicleType *type = &VEHICLE_TYPES[t];
+    float brake = env->brake_limit_random_max_mps2 > 0.0f ? agent->brake_limit_mps2 : -ACCEL_LONG_LIMIT[0];
+    float steer = env->steer_limit_random_max_rad > 0.0f ? agent->steer_limit_rad : MAX_STEERING_ANGLE_RAD;
+    float lateral = env->lateral_limit_random_max_mps2 > 0.0f ? agent->lateral_limit_mps2 : ACCEL_LAT_LIMIT[1];
+    agent->brake_limit_mps2 = fminf(vehicle_type_brake_factor(t) * brake, type->brake_top_mps2);
+    agent->steer_limit_rad = vehicle_type_steer_factor(t) * steer;
+    agent->lateral_limit_mps2 = vehicle_type_lateral_factor(t) * lateral;
+    agent->accel_nominal_mps2 = type->max_accel_mps2;
+    agent->accel_cap_top_mps2 = type->accel_cap_top_mps2;
+    agent->steer_rate_limit_radps = type->max_steering_rate_radps * sample_limit_scale(env);
+    agent->jerk_accel_mps3 = type->max_jerk_accel_mps3 * sample_limit_scale(env);
+    agent->jerk_brake_mps3 = type->max_jerk_brake_mps3 * sample_limit_scale(env);
+    agent->jerk_lat_mps3 = type->max_jerk_lat_mps3 * sample_limit_scale(env);
+}
+
 static void generate_reward_coefs(Drive *env, Agent *agent) {
     if (env->reward_randomization) {
         static const int random_coefs[] = {
@@ -2482,6 +2744,7 @@ static void generate_reward_coefs(Drive *env, Agent *agent) {
     }
     draw_brake_limit(env, agent);
     draw_car(env, agent);
+    apply_vehicle_type_limits(env, agent);
     if (env->reward_mode == REWARD_MODE_CARL) {
         carl_set_reward_coefs(env, agent);
     }
@@ -3153,19 +3416,43 @@ static bool spawn_agent(Drive *env, int agent_idx, int num_agents) {
     agent->type = VEHICLE;
     agent->active_agent = 1;
     agent->mark_as_expert = 0;
+    agent->rig_role = RIG_ROLE_NONE;
 
+    // ours: the vehicle type (generic, without a draw, unless types are active) and its size; generic draws the
+    // reference's sizes
+    agent->vehicle_type_idx = sample_vehicle_type(env);
+    const VehicleType *vehicle_type = &VEHICLE_TYPES[agent->vehicle_type_idx];
     float spawn_length, spawn_width, spawn_edge_clearance_m;
+    float spawn_height = SPAWN_HEIGHT_M;
     if (env->eval_mode && !env->eval_training_render) {
         spawn_length = sample_uniform(&env->rng_state, EVAL_SPAWN_LENGTH_MIN_M, EVAL_SPAWN_LENGTH_MAX_M);
         spawn_width = sample_uniform(&env->rng_state, EVAL_SPAWN_WIDTH_MIN_M, EVAL_SPAWN_WIDTH_MAX_M);
         spawn_edge_clearance_m = EVAL_SPAWN_EDGE_CLEARANCE_M;
-    } else {
+    } else if (agent->vehicle_type_idx == VEHICLE_TYPE_GENERIC) {
         spawn_length = sample_uniform(&env->rng_state, TRAIN_SPAWN_LENGTH_MIN_M, TRAIN_SPAWN_LENGTH_MAX_M);
         spawn_width = sample_uniform(&env->rng_state, TRAIN_SPAWN_WIDTH_MIN_M, TRAIN_SPAWN_WIDTH_MAX_M);
+        spawn_edge_clearance_m = 0.0f;
+    } else {
+        spawn_length = sample_range(&env->rng_state, vehicle_type->length_m);
+        spawn_width = sample_range(&env->rng_state, vehicle_type->width_m);
+        spawn_height = sample_range(&env->rng_state, vehicle_type->height_m);
         spawn_edge_clearance_m = 0.0f;
     }
     if (spawn_width > spawn_length) {
         spawn_width = spawn_length;
+    }
+    // a rig: the tractor's hitch and the trailer's size, drawn before the spawn place
+    bool is_rig = vehicle_type->articulated && env->rigs_active;
+    float hitch_offset_m = 0.0f;
+    Agent trailer_template = {0};
+    if (is_rig) {
+        hitch_offset_m = sample_range(&env->rng_state, vehicle_type->hitch_offset_m);
+        trailer_template.sim_length = sample_range(&env->rng_state, vehicle_type->trailer_length_m);
+        trailer_template.sim_width = spawn_width;
+        trailer_template.sim_height = spawn_height;
+        trailer_template.hitch_to_axle_m = sample_range(&env->rng_state, vehicle_type->trailer_hitch_to_axle_m);
+        trailer_template.hitch_to_center_m = 0.5f * trailer_template.sim_length - TRAILER_KINGPIN_FROM_FRONT_M;
+        update_agent_radius(&trailer_template);
     }
 
     float spawn_x, spawn_y, spawn_z, spawn_heading;
@@ -3210,7 +3497,8 @@ static bool spawn_agent(Drive *env, int agent_idx, int num_agents) {
         copy_pose_to_prev(&tmp_agent); // static spawn pose: the moving-box checks degenerate to static ones
         tmp_agent.sim_length = spawn_length;
         tmp_agent.sim_width = spawn_width;
-        tmp_agent.sim_height = SPAWN_HEIGHT_M;
+        tmp_agent.sim_height = spawn_height;
+        tmp_agent.hitch_offset_m = hitch_offset_m;
         update_agent_radius(&tmp_agent);
         tmp_agent.current_lane_idx = start_lane_idx;
 
@@ -3227,6 +3515,16 @@ static bool spawn_agent(Drive *env, int agent_idx, int num_agents) {
         stop_line_probe.red_light_latched_idx = -1;
         if (check_red_light_footprint(env, &stop_line_probe, true)) {
             continue;
+        }
+
+        if (is_rig) {
+            Agent tmp_trailer = trailer_template;
+            place_trailer_aligned(&tmp_agent, &tmp_trailer);
+            copy_pose_to_prev(&tmp_trailer);
+            if (check_spawn_collision(env, &tmp_trailer)
+                || check_spawn_offroad(env, &tmp_trailer, spawn_edge_clearance_m)) {
+                continue;
+            }
         }
 
         is_agent_spawned = true;
@@ -3246,30 +3544,34 @@ static bool spawn_agent(Drive *env, int agent_idx, int num_agents) {
     copy_pose_to_prev(agent);
     agent->sim_length = spawn_length;
     agent->sim_width = spawn_width;
-    agent->sim_height = SPAWN_HEIGHT_M;
+    agent->sim_height = spawn_height;
     update_agent_radius(agent);
     agent->sim_valid = 1;
     agent->wheelbase = WHEELBASE_LENGTH_RATIO * spawn_length;
+    agent->hitch_offset_m = hitch_offset_m;
     agent->current_lane_idx = start_lane_idx;
     agent->sim_vx = 0.0f;
     agent->sim_vy = 0.0f;
     update_agent_speed(agent);
 
+    bool has_goals;
     if (env->goal_source == GOAL_SOURCE_EXTERNAL) {
         agent->goal_count = 0;
         agent->current_goal_idx = 0;
-        return true;
-    }
-    if (env->goal_source == GOAL_SOURCE_MAP) {
-        if (!generate_new_goals_from_map(env, agent)) {
+        has_goals = true;
+    } else if (env->goal_source == GOAL_SOURCE_MAP) {
+        has_goals = generate_new_goals_from_map(env, agent);
+        if (!has_goals) {
             printf("[GIGAFLOW WARNING] -> Failed to generate map goals for agent %d\n", agent_idx);
-            return false;
         }
-        return true;
+    } else {
+        compute_new_route(env, agent, start_lane_idx);
+        has_goals = generate_new_goals_from_route(env, agent);
     }
-
-    compute_new_route(env, agent, start_lane_idx);
-    return generate_new_goals_from_route(env, agent);
+    if (has_goals && is_rig) {
+        attach_trailer(env, agent_idx, &trailer_template);
+    }
+    return has_goals;
 }
 
 static void load_pose_from_log(Agent *agent, int step) {
@@ -3481,7 +3783,8 @@ void set_active_agents(Drive *env) {
         int num_agents_to_create = env->num_controllable_agents;
         int partner_slots = env->cosim_partner_slots;
         int pedestrian_slots = env->scripted_pedestrian_slots;
-        int static_slots = partner_slots + pedestrian_slots;
+        int trailer_slots = env->rigs_active ? num_agents_to_create : 0; // ours: one per policy slot
+        int static_slots = partner_slots + pedestrian_slots + trailer_slots;
 
         // the bin's logged agents are not used
         for (int i = 0; i < env->num_total_agents; i++) {
@@ -3490,6 +3793,16 @@ void set_active_agents(Drive *env) {
         free(env->agents);
         env->agents = (Agent *) calloc(num_agents_to_create + static_slots, sizeof(Agent));
         env->num_total_agents = num_agents_to_create + static_slots;
+        // the trailer slots exist before the spawns, which attach trailers to them
+        env->trailer_slots = trailer_slots;
+        env->first_trailer_slot_idx = num_agents_to_create + partner_slots + pedestrian_slots;
+        for (int k = 0; k < trailer_slots; k++) {
+            Agent *trailer = &env->agents[env->first_trailer_slot_idx + k];
+            trailer->id = env->first_trailer_slot_idx + k;
+            trailer->type = VEHICLE;
+            trailer->controller = CONTROLLER_STATIC;
+            invalidate_agent(trailer);
+        }
         int successfully_created = 0;
         for (int i = 0; i < num_agents_to_create; i++) {
             if (spawn_agent(env, i, i)) {
@@ -3536,7 +3849,6 @@ void set_active_agents(Drive *env) {
             env->pedestrians[k].agent_idx = pedestrian_idx;
         }
         reset_scripted_pedestrians(env);
-        env->static_agent_count = static_slots;
 
         for (int i = 0; i < num_agents_to_create; i++) {
             env->active_agent_indices[i] = i;
@@ -3552,7 +3864,7 @@ void set_active_agents(Drive *env) {
                 env->map_name);
         }
         env->active_agent_count = num_agents_to_create;
-        env->num_agents = num_agents_to_create + static_slots;
+        list_attached_trailers(env); // the static list and num_agents: partners, pedestrians, attached trailers
 
         return;
     }
@@ -3858,7 +4170,8 @@ static inline int critic_feature_count(const Drive *env) {
 
 // The ego's columns, with what its car really does behind them where env.obs_measured_motion is set (ours)
 static inline int ego_obs_count(const Drive *env) {
-    return EGO_FEATURES + (env->obs_measured_motion ? MEASURED_MOTION_OBS_FEATURES : 0);
+    return EGO_FEATURES + (env->obs_measured_motion ? MEASURED_MOTION_OBS_FEATURES : 0)
+        + (env->obs_ego_extended ? EGO_EXTENDED_FEATURES : 0);
 }
 
 static int compute_observation_size(Drive *env) {
@@ -4500,6 +4813,21 @@ static void subsample_road_observation_rows(Rng *rng_state, int *row_order, int 
     }
 }
 
+// Ours (articulated.h): whether a trailer's box is off the road, by the agents' own test
+static bool is_trailer_offroad(Drive *env, int trailer_idx) {
+    Agent *trailer = &env->agents[trailer_idx];
+    int cell_idx = get_grid_index(env, trailer->sim_x, trailer->sim_y);
+    if (cell_idx == -1) {
+        return true;
+    }
+    bool is_offroad;
+    int lane_idx, lane_seg_idx;
+    float signed_lane_distance, lane_heading;
+    find_lane_and_offroad(env, trailer, cell_idx, &is_offroad, &lane_idx, &lane_seg_idx, &signed_lane_distance,
+                          &lane_heading);
+    return is_offroad;
+}
+
 static void compute_metrics(Drive *env, int agent_idx, int log_idx) {
     Agent *agent = &env->agents[agent_idx];
     Log *agent_log = &env->logs[log_idx];
@@ -4545,6 +4873,10 @@ static void compute_metrics(Drive *env, int agent_idx, int log_idx) {
 
     agent->distance_since_spawn += agent->sim_speed * env->dt;
     agent_log->avg_speed_per_agent += agent->sim_speed;
+    bool is_rig = agent->rig_role == RIG_ROLE_TRACTOR; // ours: its trailer's infractions are the tractor's
+    if (is_rig) {
+        agent_log->articulation_limit_rate += (float) env->agents[agent->rig_partner_idx].articulation_clamped;
+    }
 
     float target_speed = UNKNOWN_LANE_SPEED_LIMIT_MPS;
     int current_lane_idx = agent->current_lane_idx;
@@ -4573,19 +4905,35 @@ static void compute_metrics(Drive *env, int agent_idx, int log_idx) {
     agent->metrics_array[COMFORT_VIOLATION_IDX] = (float) (accel_violation + jerk_violation);
 
     // infraction flags are exclusive, by priority: offroad, collision, red light, stop sign
-    if (is_offroad) {
+    bool trailer_offroad = is_rig && !is_offroad && is_trailer_offroad(env, agent->rig_partner_idx);
+    if (is_offroad || trailer_offroad) {
         agent->metrics_array[OFFROAD_IDX] = 1.0f;
+        if (trailer_offroad) {
+            agent_log->trailer_offroad_rate = 1.0f;
+        }
         apply_infraction_behavior(agent, env->offroad_behavior);
         return;
     }
 
+    int collision_body_idx = agent_idx;
     int car_collided_with_index = collision_check(env, agent_idx);
+    if (car_collided_with_index == -1 && is_rig) {
+        collision_body_idx = agent->rig_partner_idx;
+        car_collided_with_index = collision_check(env, collision_body_idx);
+        if (car_collided_with_index != -1) {
+            agent_log->trailer_collision_rate = 1.0f;
+        }
+    }
     if (car_collided_with_index != -1) {
         agent->metrics_array[COLLISION_IDX] = 1.0f;
+        // a struck trailer is charged to its tractor, so shared-collision accounting pairs the two policy agents
+        const Agent *collided_with = &env->agents[car_collided_with_index];
+        int collision_partner_idx
+            = collided_with->rig_role == RIG_ROLE_TRAILER ? collided_with->rig_partner_idx : car_collided_with_index;
         if (agent->first_collision_partner_idx == -1) {
-            agent->first_collision_partner_idx = car_collided_with_index;
+            agent->first_collision_partner_idx = collision_partner_idx;
         }
-        if (env->compute_eval_metrics && is_at_fault_collision(env, agent_idx, car_collided_with_index)) {
+        if (env->compute_eval_metrics && is_collision_at_fault(env, collision_body_idx, car_collided_with_index)) {
             agent_log->at_fault_collision_rate = 1.0f;
             agent->metrics_array[AT_FAULT_COLLISION_IDX] = 1.0f;
         }
@@ -5041,6 +5389,45 @@ static void compute_rewards(Drive *env, int i) {
     }
 }
 
+// Ours (env.obs_ego_inputs extended; sim/README.md "Vehicle types and articulated rigs"): the ego's limits that no other
+// column tells, each over twice generic's nominal value and at most 1, the accel cap over its largest value (2.5 m/s^2
+// times the top of C_acc's draw), then its trailer: has trailer, length, hitch offset and hitch to axle over the
+// vehicle length's scale, the articulation angle over its limit and its rate over 1 rad/s, at most 1 in size. Every
+// column is written, zeros where the ego has no trailer (the fast path's row buffer is not zeroed in front)
+static int write_ego_extended_obs(const Drive *env, const Agent *ego, float *obs, int obs_idx) {
+    const VehicleType *generic = &VEHICLE_TYPES[VEHICLE_TYPE_GENERIC];
+    const float scale = OBS_NORM_CONTROL_LIMIT_DEFAULT_MULTIPLE;
+    float c_acc = ego->reward_coefs[REWARD_COEF_ACC];
+    float c_acc_top = env->accel_scale_random_max > 0.0f ? env->accel_scale_random_max
+                                                         : REWARD_BOUNDS[REWARD_COEF_ACC].max_val;
+    obs[obs_idx++] = fminf(1.0f, accel_cap_mps2(env, ego, c_acc) / (ACCEL_LONG_LIMIT[1] * c_acc_top));
+    obs[obs_idx++] = fminf(1.0f, steer_rate_limit_radps(env, ego) / (scale * generic->max_steering_rate_radps));
+    obs[obs_idx++] = fminf(1.0f, jerk_accel_mps3(env, ego) / (scale * generic->max_jerk_accel_mps3));
+    obs[obs_idx++] = fminf(1.0f, jerk_brake_mps3(env, ego) / (scale * generic->max_jerk_brake_mps3));
+    obs[obs_idx++]
+        = fminf(1.0f, (env->vehicle_limits_active ? ego->jerk_lat_mps3 : generic->max_jerk_lat_mps3)
+                          / (scale * generic->max_jerk_lat_mps3));
+    if (ego->rig_role != RIG_ROLE_TRACTOR) {
+        for (int k = 0; k < EGO_TRAILER_FEATURES; k++) {
+            obs[obs_idx++] = 0.0f;
+        }
+        return obs_idx;
+    }
+    const Agent *trailer = &env->agents[ego->rig_partner_idx];
+    float articulation_rad
+        = heading_difference_rad(ego->cos_heading, ego->sin_heading, trailer->cos_heading, trailer->sin_heading);
+    float prev_articulation_rad = heading_difference_rad(ego->prev_cos_heading, ego->prev_sin_heading,
+                                                         trailer->prev_cos_heading, trailer->prev_sin_heading);
+    float articulation_rate_radps = normalize_heading(articulation_rad - prev_articulation_rad) / env->dt;
+    obs[obs_idx++] = 1.0f;
+    obs[obs_idx++] = trailer->sim_length / env->obs_norm_veh_length_m;
+    obs[obs_idx++] = ego->hitch_offset_m / env->obs_norm_veh_length_m;
+    obs[obs_idx++] = trailer->hitch_to_axle_m / env->obs_norm_veh_length_m;
+    obs[obs_idx++] = fmaxf(-1.0f, fminf(1.0f, articulation_rad / env->max_articulation_angle_rad));
+    obs[obs_idx++] = fmaxf(-1.0f, fminf(1.0f, articulation_rate_radps / OBS_NORM_ARTICULATION_RATE_RADPS));
+    return obs_idx;
+}
+
 static int write_ego_obs(Drive *env, Agent *ego, float *obs, int obs_idx) {
     bool perceived_margin_active = (env->eval_mode && !env->eval_training_render) || env->cosim_eval_semantics;
     float perceived_margin = perceived_margin_active ? 2.0f * env->eval_perceived_size_margin_m : 0.0f;
@@ -5063,6 +5450,9 @@ static int write_ego_obs(Drive *env, Agent *ego, float *obs, int obs_idx) {
         obs[obs_idx++] = ego->real_yaw_rate_radps;
         obs[obs_idx++] = ego->real_accel_long_mps2 / fabsf(ACCEL_LONG_LIMIT[0]);
         obs[obs_idx++] = ego->sim_speed_signed * ego->real_yaw_rate_radps / ACCEL_LAT_LIMIT[1];
+    }
+    if (env->obs_ego_extended) {
+        obs_idx = write_ego_extended_obs(env, ego, obs, obs_idx);
     }
     return obs_idx;
 }
@@ -5142,6 +5532,7 @@ static int write_partner_obs(
     AgentDistance nearby_agents[env->num_agents];
     int nearby_count = 0;
     float range_sq = env->obs_range_partner_m * env->obs_range_partner_m;
+    int own_trailer_idx = ego->rig_role == RIG_ROLE_TRACTOR ? ego->rig_partner_idx : -2;
     for (int j = 0; j < env->num_agents; j++) {
         float dx = partner_scan[j].x - ego->sim_x;
         float dy = partner_scan[j].y - ego->sim_y;
@@ -5150,8 +5541,9 @@ static int write_partner_obs(
         nearby_agents[nearby_count].index = partner_scan[j].agent_idx;
         nearby_agents[nearby_count].dist_sq = dist_sq;
         nearby_agents[nearby_count].dz = dz;
-        // branchless append: self and out-of-range candidates are overwritten by the next one
-        nearby_count += (partner_scan[j].agent_idx != ego_agent_idx) & !(dist_sq > range_sq);
+        // branchless append: self, its own trailer (ours) and out-of-range candidates are overwritten by the next one
+        nearby_count += (partner_scan[j].agent_idx != ego_agent_idx) & (partner_scan[j].agent_idx != own_trailer_idx)
+            & !(dist_sq > range_sq);
     }
 
     int partners_written = 0;
@@ -5598,13 +5990,14 @@ static void move_dynamics(Drive *env, int action_idx, int agent_idx) {
         agent->phantom_braking_counter = env->phantom_braking_duration;
     }
 
-    // action in [-1, 1]: braking scales to -JERK_LONG[0], throttle to JERK_LONG[3]
+    // action in [-1, 1]: braking scales to -JERK_LONG[0], throttle to JERK_LONG[3] (with vehicle types to the agent's
+    // own jerks: jerk_brake_mps3 and the like)
     float (*action_array_f)[2] = (float (*)[2]) env->actions;
     float j_long_action = action_array_f[action_idx][0];
-    float j_long = j_long_action * (j_long_action < 0.0f ? -JERK_LONG[0] : JERK_LONG[3]);
-    float j_lat = action_array_f[action_idx][1] * (env->swerve_jerk_mps3 > 0.0f ? env->swerve_jerk_mps3 : JERK_LAT[2]);
+    float j_long = j_long_action * (j_long_action < 0.0f ? jerk_brake_mps3(env, agent) : jerk_accel_mps3(env, agent));
+    float j_lat = action_array_f[action_idx][1] * jerk_lat_mps3(env, agent);
     if (agent->phantom_braking_counter > 0) {
-        j_long = JERK_LONG[0];
+        j_long = -jerk_brake_mps3(env, agent);
     }
     if ((env->eval_mode || env->cosim_eval_semantics) && agent->sim_speed < STANDSTILL_SPEED_EPSILON_MPS
         && fabsf(j_long) < env->eval_standstill_jerk_deadband_mps3) {
@@ -5620,7 +6013,7 @@ static void move_dynamics(Drive *env, int action_idx, int agent_idx) {
     if (agent->accel_long * a_long_new < 0) {
         a_long_new = 0.0f;
     } else {
-        a_long_new = clip(a_long_new, accel_long_floor(env, agent), ACCEL_LONG_LIMIT[1] * c_acc);
+        a_long_new = clip(a_long_new, accel_long_floor(env, agent), accel_cap_mps2(env, agent, c_acc));
     }
 
     // paper Eq. 2
@@ -5673,10 +6066,9 @@ static void move_dynamics(Drive *env, int action_idx, int agent_idx) {
     float v_eff = fmaxf(fabsf(v_new), 1.0f);
     float signed_curvature = a_lat_new / (v_eff * v_eff);
     float steering_angle = atanf(signed_curvature * agent->wheelbase);
-    float delta_steer = clip(
-        steering_angle - agent->steering_angle,
-        -MAX_STEERING_RATE_RADPS * env->dt,
-        MAX_STEERING_RATE_RADPS * env->dt);
+    float steer_rate_limit = steer_rate_limit_radps(env, agent);
+    float delta_steer
+        = clip(steering_angle - agent->steering_angle, -steer_rate_limit * env->dt, steer_rate_limit * env->dt);
     float steer_limit = steer_limit_rad(env, agent);
     float new_steering_angle = clip(agent->steering_angle + delta_steer, -steer_limit, steer_limit);
     signed_curvature = tanf(new_steering_angle) / agent->wheelbase;
@@ -5852,6 +6244,7 @@ void c_reset(Drive *env) {
         for (int x = 0; x < env->active_agent_count; x++) {
             invalidate_agent(&env->agents[env->active_agent_indices[x]]);
         }
+        detach_all_trailers(env);
         reset_scripted_pedestrians(env);
         int num_reset = 0;
         for (int x = 0; x < env->active_agent_count; x++) {
@@ -5866,6 +6259,7 @@ void c_reset(Drive *env) {
                 env->agents[agent_idx].removed = 1;
             }
         }
+        list_attached_trailers(env);
 
         // spawn_agent already set poses, routes and goals
         for (int x = 0; x < env->active_agent_count; x++) {
@@ -5949,6 +6343,9 @@ void c_step(Drive *env) {
         } else if (agent->controller == CONTROLLER_REPLAY && env->simulation_mode == SIMULATION_MODE_REPLAY) {
             move_expert(env, agent_idx);
         }
+        if (agent->rig_role == RIG_ROLE_TRACTOR) {
+            move_trailer(env, agent_idx); // ours: the trailer follows its tractor's step (articulated.h)
+        }
     }
 
     // every agent, not only policy ones: partners' seconds_stopped is observed
@@ -6023,6 +6420,7 @@ void c_step(Drive *env) {
                                                               : generate_new_goals_from_route(env, agent);
         if (!regen_ok) {
             invalidate_agent(agent);
+            invalidate_rig_trailer(env, agent);
             agent->removed = 1;
             env->masks[i] = 0;
             env->terminals[i] = 1;

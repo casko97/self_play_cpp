@@ -13,7 +13,8 @@
  *
  * What changes, and why the results stay the same:
  *   - c_step is drive.h's, statement by statement (the reference's and ours: clear_waited_wrecks before anything
- *     moves), with two additions before compute_metrics: the seconds_stopped
+ *     moves, move_trailer after a tractor's move and invalidate_rig_trailer after a failed goal regeneration;
+ *     sim/drive/articulated.h), with two additions before compute_metrics: the seconds_stopped
  *     update is fused into collision_check's snapshot pass so each 800-byte Agent struct is read once instead of twice,
  *     and sim_take_traffic_snapshot gathers active red traffic lights (at env->timestep) and precomputes StopLineFrame
  *     for valid stop signs once per step. Nothing between the snapshots and the end of the metrics loop changes those
@@ -21,7 +22,8 @@
  *   - collision_check: the reference's pair pre-test (radius sum plus margin plus both steps against the distance of
  *     the centres) 16 agents at a time with the same operations in the same order (this unit is compiled with
  *     -ffp-contract=off, so a vector lane gives the bits of the scalar instruction), then the reference's box test
- *     for the agents that pass it, in the reference's order; the first hit is returned, as in the reference.
+ *     for the agents that pass it, in the reference's order; the first hit is returned, as in the reference. As in
+ *     drive.h (ours), a rig's tractor and trailer skip each other (rig_partner_of).
  *   - check_red_light_violation and update_stop_sign_state: 16-wide distance and height pre-filters (_CMP_NGT_UQ /
  *     _CMP_NGE_UQ, matching the reference's NaN-preserving continues) over the step's active red lights and valid
  *     stop-sign frames, then the reference's scalar heading and stop-line crossing / OBB tests in ascending element
@@ -119,6 +121,7 @@ SIM_AVX512 static int collision_check_avx512(Drive *env, int agent_idx, const Si
     const __m512 margin = _mm512_set1_ps(COLLISION_PAIR_MARGIN_M);
     const __m512 ego_step = _mm512_set1_ps(ego_disp);
     const __m512i self = _mm512_set1_epi32(agent_idx);
+    const __m512i own_partner = _mm512_set1_epi32(rig_partner_of(agent)); /* ours: -2 (no agent) for a single body */
     const __m512i zero = _mm512_setzero_si512();
     for (int j = 0; j < snapshot->count; j += 16) {
         /* threshold = agent->radius + other_agent->radius + COLLISION_PAIR_MARGIN_M + ego_disp + other_disp, added
@@ -134,7 +137,8 @@ SIM_AVX512 static int collision_check_avx512(Drive *env, int agent_idx, const Si
         __mmask16 near = _mm512_cmp_ps_mask(dist_sq, _mm512_mul_ps(threshold, threshold), _CMP_NGT_UQ);
         __m512i index = _mm512_load_si512(snapshot->index + j);
         __mmask16 considered = _mm512_cmpneq_epi32_mask(_mm512_load_si512(snapshot->valid + j), zero)
-                               & _mm512_cmpneq_epi32_mask(index, self);
+                               & _mm512_cmpneq_epi32_mask(index, self)
+                               & _mm512_cmpneq_epi32_mask(index, own_partner);
         unsigned int candidates = (unsigned int) (near & considered);
         while (candidates != 0) {
             int lane = __builtin_ctz(candidates);
@@ -1872,6 +1876,9 @@ void c_step(Drive *env) {
         } else if (agent->controller == CONTROLLER_REPLAY && env->simulation_mode == SIMULATION_MODE_REPLAY) {
             move_expert(env, agent_idx);
         }
+        if (agent->rig_role == RIG_ROLE_TRACTOR) {
+            move_trailer(env, agent_idx); // ours: the trailer follows its tractor's step (articulated.h)
+        }
     }
 
     if (fast->tape_frame != NULL) {
@@ -1954,6 +1961,7 @@ void c_step(Drive *env) {
                                                               : generate_new_goals_from_route(env, agent);
         if (!regen_ok) {
             invalidate_agent(agent);
+            invalidate_rig_trailer(env, agent);
             agent->removed = 1;
             env->masks[i] = 0;
             env->terminals[i] = 1;
