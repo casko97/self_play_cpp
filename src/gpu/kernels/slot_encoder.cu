@@ -1746,13 +1746,23 @@ constexpr int INPUTS_PER_THREAD = STORED == 0 ? 8 : 32;
 // d = a * b + c with f16 a and b and float32 c and d, one rounding (PTX fma.rn.f32.f16: one FHFMA on sm_120a)
 __device__ __forceinline__ float fma_f16_f16_f32(uint16_t a, uint16_t b, float c) {
     float d;
+#if SPC_SM120_INSTRUCTIONS
     asm("fma.rn.f32.f16 %0, %1, %2, %3;" : "=f"(d) : "h"(a), "h"(b), "f"(c));
+#else
+    d = 0.0f;
+    spc_no_sm120_instruction();
+#endif
     return d;
 }
 // two e4m3 codes (low 16 bits, the first in the low byte) -> two f16 (exact: every e4m3 value is an f16 value)
 __device__ __forceinline__ uint32_t e4m3x2_to_f16x2(uint32_t codes) {
     uint32_t halves;
+#if SPC_SM120_INSTRUCTIONS
     asm("cvt.rn.f16x2.e4m3x2 %0, %1;" : "=r"(halves) : "h"((uint16_t) (codes & 0xFFFFu)));
+#else
+    halves = 0;
+    spc_no_sm120_instruction();
+#endif
     return halves;
 }
 
@@ -2010,9 +2020,14 @@ __device__ __forceinline__ void tc_cp_async16_cg(uint32_t smem_addr, const void 
     asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;" ::"r"(smem_addr), "l"(src), "r"(valid ? 16 : 0));
 }
 __device__ __forceinline__ void tc_ldmatrix_b8_x2_trans(uint32_t r[4], uint32_t addr) {
+#if SPC_SM120_INSTRUCTIONS
     asm volatile("ldmatrix.sync.aligned.m16n16.x2.trans.shared.b8 {%0, %1, %2, %3}, [%4];"
                  : "=r"(r[0]), "=r"(r[1]), "=r"(r[2]), "=r"(r[3])
                  : "r"(addr));
+#else
+    r[0] = r[1] = r[2] = r[3] = 0;
+    spc_no_sm120_instruction();
+#endif
 }
 
 template <int D>

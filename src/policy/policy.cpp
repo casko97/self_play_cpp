@@ -751,6 +751,11 @@ void policy_refresh_weights(gpu::Device &device, Policy &policy) {
 
 void policy_set_fp8(gpu::Device &device, Policy &policy, const Fp8Options &options) {
     const PolicyShape &shape = policy.shape;
+    SPC_CHECK(options.emulation == Fp8Emulation::disabled || gpu::device_has_sm120_instructions(device),
+              "FP8 (extensions.fp8_emulation, extensions.fp8_kernels, extensions.fp8_scaling) needs the FP8 instructions "
+              "of compute capability 12.0; {} has {}.{}: train in bf16 with extensions.fp8_emulation=disabled "
+              "extensions.fp8_kernels=emulated",
+              device.name, device.compute_capability_major, device.compute_capability_minor);
     SPC_CHECK(options.emulation == Fp8Emulation::disabled || (relu_trunk(shape) && !fp32_heads(shape)),
               "the FP8 emulation is implemented for the ReLU trunk with bf16 heads only");
     SPC_CHECK(options.gradient_format == SPC_FP8_E4M3 || options.gradient_format == SPC_FP8_E5M2,

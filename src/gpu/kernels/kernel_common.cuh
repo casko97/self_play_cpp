@@ -13,6 +13,20 @@
 
 #define SPC_NEG_INF __int_as_float(0xff800000)
 
+// The binary holds code for two architectures (CMakeLists.txt): sm_120a (RTX 5090, RTX PRO 6000) and sm_80 (A100:
+// the Berzelius cluster). The FP8, FP4 and MX instructions (conversions and tensor-core products), 8-bit ldmatrix,
+// the TMA and its mbarriers and fma.rn.f32.f16 exist on sm_120a only. Their helpers keep the instruction where
+// SPC_SM120_INSTRUCTIONS is 1 (sm_120a, and the host pass, which compiles no device code) and stop the kernel
+// otherwise (spc_no_sm120_instruction). No sm_80 path reaches them: the bf16 path uses none, and the host refuses
+// FP8 on a GPU below compute capability 12.0 (policy_set_fp8, gpu::device_has_sm120_instructions).
+#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 1200
+#define SPC_SM120_INSTRUCTIONS 1
+#else
+#define SPC_SM120_INSTRUCTIONS 0
+#endif
+
+__device__ __forceinline__ void spc_no_sm120_instruction() { __trap(); }
+
 __device__ __forceinline__ uint32_t smem_u32(const void *p) { return (uint32_t) __cvta_generic_to_shared(p); }
 
 // float32 -> bfloat16 bits, round to nearest even (the same instruction PyTorch's cast uses on the GPU)

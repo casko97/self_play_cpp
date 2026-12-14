@@ -36,10 +36,14 @@ __device__ __forceinline__ uint32_t random_word(uint32_t &state) {
 }
 
 __device__ __forceinline__ void mma_e4m3_16832(float c[4], const uint32_t a[4], uint32_t b0, uint32_t b1) {
+#if SPC_SM120_INSTRUCTIONS
     asm volatile("mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, "
                  "{%0,%1,%2,%3};"
                  : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
                  : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
+#else
+    spc_no_sm120_instruction();
+#endif
 }
 
 template <int PRECISION>

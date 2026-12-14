@@ -58,8 +58,10 @@ endif()
 if(SPC_ENABLE_CUDA)
     # sm_120a: RTX 5090 and RTX PRO 6000 Blackwell (compute capability 12.0), with the instructions specific to
     # that architecture; the native FP8 kernels need one of them (ldmatrix ... .trans.b8, 8-bit transposing loads).
-    # The binary ran only on compute capability 12.0 before as well (120-real).
-    set(CMAKE_CUDA_ARCHITECTURES 120a-real)
+    # sm_80: A100 (the Berzelius cluster), for the bf16 path only: the FP8, FP4 and MX instructions are not compiled
+    # there (SPC_SM120_INSTRUCTIONS, src/gpu/kernels/kernel_common.cuh) and the host refuses FP8 on it
+    # (policy_set_fp8).
+    set(CMAKE_CUDA_ARCHITECTURES 80-real 120a-real)
     set(CMAKE_CUDA_STANDARD 20)
     set(CMAKE_CUDA_STANDARD_REQUIRED ON)
     set(CMAKE_CUDA_FLAGS_RELWITHDEBINFO "-O3 -g")

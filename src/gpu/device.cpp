@@ -28,6 +28,8 @@ void device_open(Device &device, int device_index, DeviceOptions options) {
     device.index = device_index;
     device.name = properties.name;
     device.sm_count = properties.multiProcessorCount;
+    device.compute_capability_major = properties.major;
+    device.compute_capability_minor = properties.minor;
     device.total_memory_bytes = properties.totalGlobalMem;
     SPC_CUDA(cudaStreamCreate(&device.stream));
     SPC_CUDA(cudaStreamCreate(&device.side_stream));
@@ -40,6 +42,10 @@ void device_open(Device &device, int device_index, DeviceOptions options) {
         // Scalars such as alpha and beta are passed from host memory.
         SPC_CUBLAS(cublasSetPointerMode(device.cublas, CUBLAS_POINTER_MODE_HOST));
     }
+}
+
+bool device_has_sm120_instructions(const Device &device) {
+    return device.compute_capability_major == 12 && device.compute_capability_minor == 0;
 }
 
 void device_own_graph(Device &device, cudaGraphExec_t graph) {

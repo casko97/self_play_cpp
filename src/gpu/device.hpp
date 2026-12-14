@@ -72,6 +72,8 @@ struct Device {
     cublasHandle_t cublas = nullptr;     // bound to the main stream; null when opened without_cublas
     size_t lt_workspace_bytes = 0;       // scratch memory cuBLASLt may use for one product (DeviceOptions)
     int sm_count = 0;                 // streaming multiprocessors; sizes the kernel grids
+    int compute_capability_major = 0;  // 12.0: RTX 5090, RTX PRO 6000; 8.0: A100
+    int compute_capability_minor = 0;
     size_t total_memory_bytes = 0;
     std::string name;
     std::vector<DeviceAllocation> allocations;
@@ -111,6 +113,10 @@ struct DeviceOptions {
 // threads can run forward passes at the same time, one thread per Device (a thread that did not open the Device
 // calls cudaSetDevice(device.index) first).
 void device_open(Device &device, int device_index, DeviceOptions options = {});
+// Whether the device runs the binary's sm_120a code, with the FP8, FP4 and MX instructions (compute capability 12.0).
+// Elsewhere (sm_80, the A100) only the bf16 path runs: its kernels trap at those instructions
+// (SPC_SM120_INSTRUCTIONS, src/gpu/kernels/kernel_common.cuh).
+bool device_has_sm120_instructions(const Device &device);
 // Waits for the streams, frees every allocation, destroys the streams and the handle.
 void device_close(Device &device);
 // Waits for both streams.

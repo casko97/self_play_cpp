@@ -17,12 +17,22 @@
 // two float32 -> two FP8 codes in the low 16 bits (lo in the low byte)
 __device__ __forceinline__ uint32_t f32x2_to_e4m3x2(float lo, float hi) {
     uint16_t codes;
+#if SPC_SM120_INSTRUCTIONS
     asm("cvt.rn.satfinite.e4m3x2.f32 %0, %1, %2;" : "=h"(codes) : "f"(hi), "f"(lo));
+#else
+    codes = 0;
+    spc_no_sm120_instruction();
+#endif
     return codes;
 }
 __device__ __forceinline__ uint32_t f32x2_to_e5m2x2(float lo, float hi) {
     uint16_t codes;
+#if SPC_SM120_INSTRUCTIONS
     asm("cvt.rn.satfinite.e5m2x2.f32 %0, %1, %2;" : "=h"(codes) : "f"(hi), "f"(lo));
+#else
+    codes = 0;
+    spc_no_sm120_instruction();
+#endif
     return codes;
 }
 
@@ -30,8 +40,18 @@ __device__ __forceinline__ uint32_t f32x2_to_e5m2x2(float lo, float hi) {
 // (exact: every e4m3 value is an f16 value); a NaN code gives a NaN.
 __device__ __forceinline__ void e4m3x4_to_f32(uint32_t codes, float values[4]) {
     uint32_t low, high;  // f16 pairs, the lower code in the lower half
+#if SPC_SM120_INSTRUCTIONS
     asm("cvt.rn.f16x2.e4m3x2 %0, %1;" : "=r"(low) : "h"((uint16_t) (codes & 0xFFFFu)));
+#else
+    low = 0;
+    spc_no_sm120_instruction();
+#endif
+#if SPC_SM120_INSTRUCTIONS
     asm("cvt.rn.f16x2.e4m3x2 %0, %1;" : "=r"(high) : "h"((uint16_t) (codes >> 16)));
+#else
+    high = 0;
+    spc_no_sm120_instruction();
+#endif
     values[0] = f16_bits_to_f32((uint16_t) (low & 0xFFFFu));
     values[1] = f16_bits_to_f32((uint16_t) (low >> 16));
     values[2] = f16_bits_to_f32((uint16_t) (high & 0xFFFFu));
@@ -69,6 +89,7 @@ __device__ __forceinline__ float fp8_code_to_f32(uint32_t code) {
 // 2^0 is exact). cuBLASLt's sm_120 FP8 kernels use the scaled form too, also for per-tensor scales.
 template <int A_FORMAT>
 __device__ __forceinline__ void mma_fp8_16832(float c[4], const uint32_t a[4], uint32_t b0, uint32_t b1) {
+#if SPC_SM120_INSTRUCTIONS
     const uint32_t unit_scales = 0x7F7F7F7Fu;  // ue8m0 127 = 2^0 in every byte
     if constexpr (A_FORMAT == SPC_FP8_E5M2) {
         asm volatile("mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e5m2.e4m3.f32.ue8m0 "
@@ -81,6 +102,9 @@ __device__ __forceinline__ void mma_fp8_16832(float c[4], const uint32_t a[4], u
                      : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
                      : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1), "r"(unit_scales));
     }
+#else
+    spc_no_sm120_instruction();
+#endif
 }
 
 // Per-block scaling (gpu_api.h, "Per-block scaling"): mma_fp8_16832 with a scale per row of A and per column of B
@@ -91,6 +115,7 @@ __device__ __forceinline__ void mma_fp8_16832(float c[4], const uint32_t a[4], u
 template <int A_FORMAT>
 __device__ __forceinline__ void mma_mx_16832(float c[4], const uint32_t a[4], uint32_t b0, uint32_t b1, uint32_t scale_a,
                                              uint32_t scale_b) {
+#if SPC_SM120_INSTRUCTIONS
     if constexpr (A_FORMAT == SPC_FP8_E5M2) {
         asm volatile("mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e5m2.e4m3.f32.ue8m0 "
                      "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3}, %10, {0, 0}, %11, {0, 0};"
@@ -102,6 +127,9 @@ __device__ __forceinline__ void mma_mx_16832(float c[4], const uint32_t a[4], ui
                      : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
                      : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1), "r"(scale_a), "r"(scale_b));
     }
+#else
+    spc_no_sm120_instruction();
+#endif
 }
 
 // ---- NVFP4 (gpu_api.h, "NVFP4"; PTX ISA 9.5, sections 9.7.16.3 and 9.7.16.5.11) ----------------------------------
@@ -117,10 +145,14 @@ __device__ __forceinline__ void mma_mx_16832(float c[4], const uint32_t a[4], ui
 // PLAN.md 2026-11-25 11:34; tests/gpu/test_nvfp4.cpp).
 __device__ __forceinline__ void mma_nvfp4_16864(float c[4], const uint32_t a[4], uint32_t b0, uint32_t b1, uint32_t scale_a,
                                                 uint32_t scale_b) {
+#if SPC_SM120_INSTRUCTIONS
     asm volatile("mma.sync.aligned.m16n8k64.row.col.kind::mxf4nvf4.block_scale.scale_vec::4X.f32.e2m1.e2m1.f32.ue4m3 "
                  "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3}, %10, {0, 0}, %11, {0, 0};"
                  : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
                  : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1), "r"(scale_a), "r"(scale_b));
+#else
+    spc_no_sm120_instruction();
+#endif
 }
 
 constexpr uint32_t NVFP4_UNIT_SCALES = 0x38383838u;  // ue4m3 1.0 in every byte
@@ -132,7 +164,12 @@ constexpr uint32_t NVFP4_UNIT_SCALES = 0x38383838u;  // ue4m3 1.0 in every byte
 // stochastic rounding is f32_to_e2m1_stochastic's arithmetic.
 __device__ __forceinline__ uint32_t f32x2_to_e2m1x2(float lo, float hi) {
     uint32_t codes;
+#if SPC_SM120_INSTRUCTIONS
     asm("{ .reg .b8 pair; cvt.rn.satfinite.e2m1x2.f32 pair, %1, %2; cvt.u32.u8 %0, pair; }" : "=r"(codes) : "f"(hi), "f"(lo));
+#else
+    codes = 0;
+    spc_no_sm120_instruction();
+#endif
     return codes;
 }
 
@@ -298,7 +335,12 @@ __device__ __forceinline__ void fp8x2_to_f32(uint32_t codes, float &lo, float &h
     if constexpr (FORMAT == SPC_FP8_E5M2) {
         halves = ((codes & 0xFFu) << 8) | ((codes & 0xFF00u) << 16);
     } else {
+#if SPC_SM120_INSTRUCTIONS
         asm("cvt.rn.f16x2.e4m3x2 %0, %1;" : "=r"(halves) : "h"((uint16_t) (codes & 0xFFFFu)));
+#else
+        halves = 0;
+        spc_no_sm120_instruction();
+#endif
     }
     lo = f16_bits_to_f32((uint16_t) (halves & 0xFFFFu));
     hi = f16_bits_to_f32((uint16_t) (halves >> 16));

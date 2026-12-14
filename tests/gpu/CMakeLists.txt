@@ -1,6 +1,8 @@
 if(NOT TARGET spc_gpu)
     return()
 endif()
+# The rule for the sm_120a code (compute capability 12.0); reads no GPU.
+spc_add_test(test_device_capability SOURCES test_device_capability.cpp LIBS spc_gpu LABELS cpu)
 spc_add_test(test_slot_encoder SOURCES test_slot_encoder.cpp LIBS spc_gpu LABELS gpu)
 spc_add_test(test_dense SOURCES test_dense.cpp LIBS spc_gpu LABELS gpu)
 spc_add_test(test_fp8 SOURCES test_fp8.cpp LIBS spc_gpu LABELS gpu)

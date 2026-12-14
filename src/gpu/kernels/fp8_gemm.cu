@@ -74,17 +74,30 @@ __device__ __forceinline__ void cp_async8(uint32_t smem_addr, const void *src, u
 
 // mbarriers and TMA (the weight gradient's pipeline)
 __device__ __forceinline__ void mbarrier_init(uint32_t barrier, uint32_t count) {
+#if SPC_SM120_INSTRUCTIONS
     asm volatile("mbarrier.init.shared::cta.b64 [%0], %1;" ::"r"(barrier), "r"(count) : "memory");
+#else
+    spc_no_sm120_instruction();
+#endif
 }
 __device__ __forceinline__ void mbarrier_expect_bytes(uint32_t barrier, uint32_t bytes) {
+#if SPC_SM120_INSTRUCTIONS
     asm volatile("mbarrier.arrive.expect_tx.shared::cta.b64 _, [%0], %1;" ::"r"(barrier), "r"(bytes) : "memory");
+#else
+    spc_no_sm120_instruction();
+#endif
 }
 __device__ __forceinline__ void mbarrier_arrive(uint32_t barrier) {
+#if SPC_SM120_INSTRUCTIONS
     asm volatile("mbarrier.arrive.shared::cta.b64 _, [%0];" ::"r"(barrier) : "memory");
+#else
+    spc_no_sm120_instruction();
+#endif
 }
 // Waits until the barrier's phase of the given parity has completed (phases alternate 0, 1, 0, ...), suspending the
 // warp with a hardware timeout so sibling blocks on the SM keep full issue bandwidth instead of fighting a busy spin.
 __device__ __forceinline__ void mbarrier_wait(uint32_t barrier, uint32_t parity) {
+#if SPC_SM120_INSTRUCTIONS
     uint32_t done = 0;
     do {
         asm volatile(
@@ -97,19 +110,31 @@ __device__ __forceinline__ void mbarrier_wait(uint32_t barrier, uint32_t parity)
             : "r"(barrier), "r"(parity)
             : "memory");
     } while (!done);
+#else
+    spc_no_sm120_instruction();
+#endif
 }
 // The box of the tensor map at (inner coordinate x, outer y) into shared memory at dst; completes its bytes on the
 // barrier. Elements past the tensor's ends arrive as zeros.
 __device__ __forceinline__ void tma_load_2d(uint32_t dst, const CUtensorMap *map, int x, int y, uint32_t barrier) {
+#if SPC_SM120_INSTRUCTIONS
     asm volatile("cp.async.bulk.tensor.2d.shared::cluster.global.mbarrier::complete_tx::bytes [%0], [%1, {%2, %3}], [%4];"
                  ::"r"(dst), "l"(map), "r"(x), "r"(y), "r"(barrier)
                  : "memory");
+#else
+    spc_no_sm120_instruction();
+#endif
 }
 
 __device__ __forceinline__ void ldmatrix_b8_x2_trans(uint32_t r[4], uint32_t addr) {
+#if SPC_SM120_INSTRUCTIONS
     asm volatile("ldmatrix.sync.aligned.m16n16.x2.trans.shared.b8 {%0, %1, %2, %3}, [%4];"
                  : "=r"(r[0]), "=r"(r[1]), "=r"(r[2]), "=r"(r[3])
                  : "r"(addr));
+#else
+    r[0] = r[1] = r[2] = r[3] = 0;
+    spc_no_sm120_instruction();
+#endif
 }
 
 // One block: outputs [m0, m0 + 128) x [n0, n0 + 128) over the rows of part blockIdx.z. grad_map: the TMA map of
@@ -221,7 +246,11 @@ weight_gradient_kernel(const __grid_constant__ CUtensorMap grad_map, const uint8
     if (tid == 0) {
         #pragma unroll
         for (int slot = 0; slot < STAGES; ++slot) mbarrier_init(full + 8 * slot, 1);
+#if SPC_SM120_INSTRUCTIONS
         asm volatile("fence.mbarrier_init.release.cluster;" ::: "memory");
+#else
+        spc_no_sm120_instruction();
+#endif
     }
     __syncthreads();
     #pragma unroll
@@ -674,7 +703,11 @@ linear_kernel(const __grid_constant__ CUtensorMap a_map, const __grid_constant__
         if (tid == 0) {
             #pragma unroll
             for (int s = 0; s < STAGES; ++s) mbarrier_init(full + 8 * s, 1);
+#if SPC_SM120_INSTRUCTIONS
             asm volatile("fence.mbarrier_init.release.cluster;" ::: "memory");
+#else
+            spc_no_sm120_instruction();
+#endif
         }
         __syncthreads();
         auto load_tma_sum = [&](int gstage, int slot) {
@@ -754,7 +787,11 @@ linear_kernel(const __grid_constant__ CUtensorMap a_map, const __grid_constant__
         if (tid == 0) {
             #pragma unroll
             for (int s = 0; s < STAGES; ++s) mbarrier_init(full + 8 * s, 1);
+#if SPC_SM120_INSTRUCTIONS
             asm volatile("fence.mbarrier_init.release.cluster;" ::: "memory");
+#else
+            spc_no_sm120_instruction();
+#endif
         }
         __syncthreads();
         auto load_tma = [&](int stage, int slot) {
@@ -1079,7 +1116,11 @@ linear_persistent_128x256_forward_kernel(const __grid_constant__ CUtensorMap a_m
             mbarrier_init(full + 8 * s, 1);
             mbarrier_init(empty + 8 * s, 16);
         }
+#if SPC_SM120_INSTRUCTIONS
         asm volatile("fence.mbarrier_init.release.cluster;" ::: "memory");
+#else
+        spc_no_sm120_instruction();
+#endif
     }
     __syncthreads();
 
