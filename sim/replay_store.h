@@ -20,6 +20,7 @@
 struct SimReplayStore {
     const unsigned char *bytes; /* the mapping */
     size_t size;
+    int fd; /* kept for sim_replay_store_populate_by_mapping_again (kernels before 5.14) */
     const SimReplayStoreHeader *header;
     const SimReplayStoreMap *maps;
     const SimReplayStoreDataset *datasets;
@@ -150,19 +151,21 @@ SimReplayStore *sim_replay_store_open(const char *path, char *error, size_t erro
     size_t size = (size_t) status.st_size;
     void *bytes = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0);
     int map_errno = errno;
-    close(fd); /* the mapping keeps the file */
     if (bytes == MAP_FAILED) {
+        close(fd);
         sim_fail(error, error_capacity, "mapping the scenario store %s failed: %s", path, strerror(map_errno));
         return NULL;
     }
     SimReplayStore *store = (SimReplayStore *) calloc(1, sizeof(SimReplayStore));
     if (store == NULL) {
         munmap(bytes, size);
+        close(fd);
         sim_fail(error, error_capacity, "out of memory opening the scenario store");
         return NULL;
     }
     store->bytes = (const unsigned char *) bytes;
     store->size = size;
+    store->fd = fd;
     store->header = (const SimReplayStoreHeader *) bytes;
     /* the table pointers are used only after sim_replay_store_check_tables found the tables inside the file */
     char reason[SIM_ERROR_CAPACITY] = {0};
@@ -200,9 +203,42 @@ SimReplayStore *sim_replay_store_open(const char *path, char *error, size_t erro
  * steps of 1,024 rows and a step 5.3 ms instead of 4.3, and with the 120 simulator threads of two ranks faulting
  * the first epoch took five times as long as the seventh. Here one thread per process maps them before any step:
  * 7 s for that store from CephFS, 190 s each for eight processes at once (job 13172; sim/README.md). */
+/* A call holds the address space's lock, which a thread that maps or unmaps memory waits for: a GiB per call. */
+#define SIM_REPLAY_POPULATE_CALL_BYTES ((size_t) 1 << 30)
+
+/* The way of kernels before 5.14 (RHEL 8 has 4.18: the Berzelius cluster), which answer MADV_POPULATE_READ with
+ * EINVAL: each GiB of the mapping is mapped again in place from the same file with MAP_POPULATE, which maps its pages
+ * at once. MAP_POPULATE does not report a file that ends early, so the file's size is checked first (a file cut short
+ * after that check is not noticed here; a read behind its end is then a SIGBUS, as without this call). A failure in
+ * the middle leaves the part that was being mapped in an unknown state: the store must then be closed, not read. */
+int sim_replay_store_populate_by_mapping_again(const SimReplayStore *store, char *error, size_t error_capacity) {
+    const size_t call_bytes = SIM_REPLAY_POPULATE_CALL_BYTES;
+    struct stat status;
+    if (fstat(store->fd, &status) != 0) {
+        return sim_fail(error, error_capacity, "mapping the pages of the scenario store failed: %s", strerror(errno));
+    }
+    if ((uint64_t) status.st_size < store->size) {
+        const size_t offset = (size_t) status.st_size / call_bytes * call_bytes;
+        return sim_fail(error, error_capacity, "mapping the pages of the scenario store failed in the bytes from "
+                        "%zu of %zu: the file cannot be read there (it ends earlier than when it was opened)",
+                        offset, store->size);
+    }
+    for (size_t offset = 0; offset < store->size; offset += call_bytes) {
+        const size_t rest = store->size - offset;
+        void *part = (void *) (store->bytes + offset);
+        void *mapped = mmap(part, rest < call_bytes ? rest : call_bytes, PROT_READ,
+                            MAP_SHARED | MAP_FIXED | MAP_POPULATE, store->fd, (off_t) offset);
+        if (mapped != part) {
+            return sim_fail(error, error_capacity, "mapping the pages of the scenario store failed in the bytes "
+                            "from %zu of %zu: %s", offset, store->size,
+                            mapped == MAP_FAILED ? strerror(errno) : "the mapping moved");
+        }
+    }
+    return 0;
+}
+
 int sim_replay_store_populate(const SimReplayStore *store, char *error, size_t error_capacity) {
-    /* A call holds the address space's lock, which a thread that maps or unmaps memory waits for: a GiB per call. */
-    const size_t call_bytes = (size_t) 1 << 30;
+    const size_t call_bytes = SIM_REPLAY_POPULATE_CALL_BYTES;
     for (size_t offset = 0; offset < store->size; offset += call_bytes) {
         const size_t rest = store->size - offset;
         int status;
@@ -210,10 +246,12 @@ int sim_replay_store_populate(const SimReplayStore *store, char *error, size_t e
             status = madvise((void *) (store->bytes + offset), rest < call_bytes ? rest : call_bytes,
                              MADV_POPULATE_READ);
         } while (status != 0 && errno == EINTR);
+        if (status != 0 && errno == EINVAL && offset == 0) {
+            return sim_replay_store_populate_by_mapping_again(store, error, error_capacity);
+        }
         if (status != 0) {
             const char *reason = errno == EFAULT ? "the file cannot be read there (it ends earlier than when it "
                                                    "was opened, or the read failed)"
-                : errno == EINVAL ? "the kernel does not know MADV_POPULATE_READ (Linux 5.14)"
                 : strerror(errno);
             return sim_fail(error, error_capacity, "mapping the pages of the scenario store failed in the bytes from "
                             "%zu of %zu: %s", offset, store->size, reason);
@@ -227,6 +265,7 @@ void sim_replay_store_close(SimReplayStore *store) {
         return;
     }
     munmap((void *) store->bytes, store->size);
+    close(store->fd);
     free(store);
 }
 

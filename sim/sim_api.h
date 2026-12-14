@@ -533,8 +533,12 @@ SimReplayStore *sim_replay_store_open(const char *path, char *error, size_t erro
  * so that nothing that reads the store afterwards takes a page fault (sim/replay_store.h: on CephFS every 4 KB page
  * faults on its own under a lock of the file). The memory is the file's page cache, shared by every process that
  * maps the store; the process's resident size grows by the store's size. Returns 0, or -1 with a message: the file
- * cannot be read to the end it had when it was opened, no memory, or a kernel before 5.14. */
+ * cannot be read to the end it had when it was opened, or no memory. A kernel before 5.14 (no MADV_POPULATE_READ)
+ * gets the same through sim_replay_store_populate_by_mapping_again. */
 int sim_replay_store_populate(const SimReplayStore *store, char *error, size_t error_capacity);
+/* What sim_replay_store_populate does on a kernel before 5.14: maps the file again in place with MAP_POPULATE.
+ * Callable on its own for the tests. After a failure the store must be closed, not read. */
+int sim_replay_store_populate_by_mapping_again(const SimReplayStore *store, char *error, size_t error_capacity);
 /* NULL is ignored. Nothing may still point into the store. */
 void sim_replay_store_close(SimReplayStore *store);
 const SimReplayStoreHeader *sim_replay_store_header(const SimReplayStore *store);

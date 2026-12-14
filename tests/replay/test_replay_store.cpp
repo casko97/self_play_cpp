@@ -6,10 +6,12 @@
 //     joined to a city map;
 //   - the nuPlan join finds the city by the route's lanes and moves the scenario into the city's frame;
 //   - scenarios that cannot become tapes are dropped with their reason, and damaged stores and tapes are refused;
-//   - sim_replay_store_populate maps every page of a store, and says so when the file cannot be read to its end.
+//   - sim_replay_store_populate maps every page of a store, and says so when the file cannot be read to its end; so
+//     does its way for kernels before 5.14 (sim_replay_store_populate_by_mapping_again).
 #include "tests/replay/replay_store_test_util.hpp"
 
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <limits>
 
@@ -758,6 +760,42 @@ TEST_CASE(a_store_that_lost_its_end_cannot_be_populated) {
     std::filesystem::resize_file(path, 4 * page_bytes);
     char error[SIM_ERROR_CAPACITY] = {};
     CHECK_EQ(sim_replay_store_populate(store.handle, error, sizeof error), -1);
+    CHECK(contains(error, std::format("mapping the pages of the scenario store failed in the bytes from 0 of {}: the "
+                                      "file cannot be read there",
+                                      file_bytes_before)));
+}
+
+// The way of kernels before 5.14 (Berzelius, RHEL 8): the same two properties through the second mapping, which the
+// tests reach on a newer kernel too.
+TEST_CASE(mapping_again_maps_every_page_as_the_kernels_before_5_14_do) {
+    const Packed packed = pack_nurec_scenes("nurec_populate_again");
+    const Store store(packed.store_path);
+    REQUIRE(faults_reading_every_page(store.handle) > 0u);  // the open left it lazy, as above
+    const Store lazy(packed.store_path);                    // another mapping of the same file, not populated
+    char error[SIM_ERROR_CAPACITY] = {};
+    const int populated = sim_replay_store_populate_by_mapping_again(store.handle, error, sizeof error);
+    if (populated != 0) test::note(error);
+    REQUIRE(populated == 0);
+    CHECK_EQ(faults_reading_every_page(store.handle), 0u);
+    CHECK_EQ(sim_replay_store_populate_by_mapping_again(store.handle, error, sizeof error), 0);
+    CHECK_EQ(faults_reading_every_page(store.handle), 0u);
+    // the addresses and the bytes are the ones the open gave
+    CHECK(std::memcmp(sim_replay_store_header(store.handle), sim_replay_store_header(lazy.handle),
+                      sim_replay_store_header(lazy.handle)->file_bytes) == 0);
+    for (int scenario = 0; scenario < 4; ++scenario) check_tape(store.handle, scenario);
+}
+
+TEST_CASE(mapping_again_refuses_a_store_that_lost_its_end) {
+    const Packed packed = pack_nurec_scenes("nurec_cut_short_again");
+    const std::string path = packed.directory + "/cut_short.bin";
+    write_bytes(path, file_bytes(packed.store_path));
+    const Store store(path);
+    const size_t page_bytes = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    const uint64_t file_bytes_before = sim_replay_store_header(store.handle)->file_bytes;
+    REQUIRE(file_bytes_before > 8 * page_bytes);
+    std::filesystem::resize_file(path, 4 * page_bytes);
+    char error[SIM_ERROR_CAPACITY] = {};
+    CHECK_EQ(sim_replay_store_populate_by_mapping_again(store.handle, error, sizeof error), -1);
     CHECK(contains(error, std::format("mapping the pages of the scenario store failed in the bytes from 0 of {}: the "
                                       "file cannot be read there",
                                       file_bytes_before)));

@@ -742,6 +742,10 @@ thread took 3.2 million faults in its first 3,000 steps of 1,024 rows, a step 5.
 for that store, after which a step takes no page fault for a tape. Eight processes at once took 190 s each (job
 13172): a training of eight ranks pays that at its start unless the store is copied to the job's `/dev/shm` first
 (`docs/history/log_replay.md`).
+The call is `madvise(MADV_POPULATE_READ)` (Linux 5.14). A kernel without it (RHEL 8's 4.18 on Berzelius) answers
+`EINVAL`, and the store then maps its file again in place with `MAP_POPULATE`, a GiB at a time
+(`sim_replay_store_populate_by_mapping_again`): the same pages mapped, the file's size checked first. Its speed on a
+large store is not measured.
 
 **What a replay row costs** (job 13172 on `rtx-01`, one thread on one core, random actions, the store's pages mapped,
 means of two rounds; `env_throughput single` and `tape`; per 1,024 rows; the counters per row from a run of 5,000
